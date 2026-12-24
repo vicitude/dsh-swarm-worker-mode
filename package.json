@@ -1,0 +1,19 @@
+{
+  "name": "@local/swarm-mode",
+  "version": "0.4.0-rc.1",
+  "description": "Session-scoped swarm teams for DeepSeek Harness",
+  "private": true,
+  "type": "module",
+  "engines": {"dsh":"^0.3.0-rc.2"},
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "controller.js", "modules.js", "policy.js", "roles.js", "intent.js", "continuity.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "dsh": {
+    "bundle": {"patch":"./cordis.patch.yml"},
+    "client": {"platform":"web", "immediately":true, "inject":["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-commands"]}
+  }
+}

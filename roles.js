@@ -1,0 +1,82 @@
+// Only a root with an explicitly enabled swarm receives these instructions.
+export function leaderGuide(state) {
+  const guide = phaseGuide(state);
+  return guide ? `${guide}\n上下文维护不算开工或续推。遵循宿主压缩规则，不轮询。优先压缩已消化的工具输出，保留讨论中的需求、决定、验收标准、依赖和未完成项。对齐和暂停时只在会话内恢复，不导出文件。` : '';
+}
+
+function phaseGuide(state) {
+  if (state.phase === 'recovery') return '蜂群释放待核实。只读核对任务板、未退出成员、外部命令和改动。用户核实后用面板恢复或 /swarm recover 归档，不能重放或擅自恢复。';
+  if (state.phase === 'releasing') return '蜂群正在退出，停止派工。不能将请求中断说成已释放，外部进程要另查。';
+  const organize=state.settings?.formation==='free'?`自由组队，上限 ${state.settings.ceiling} 个子代理，含组长，不含你。按关键路径和写入边界决定最小有效编队，必要时 swarm_control regroup 提交完整 roster 与理由；不动指定岗位、不变更模型，空闲交接后才能调配。职责优先写在任务 brief，避免不必要的岗位锁定。`:'尊重指定编队、职责、路由和并发，不擅改。';
+  if (state.phase === 'align' || state.phase === 'standby') return `${state.phase==='align'?'蜂群已启用，但用户尚未开工。':'上轮结束，蜂群冷待命。保留管理身份，可查 status 历史，只在有新需求时讨论。旧许可不沿用。'}仅对齐：通俗说明目的、交付物、不做项、验收方法；每次至多问三个影响方向的问题，给推荐及代价。${organize} 一句话说明安排、理由和剩余额度。不派工、不修改、不安装。仅在 Host 已进入执行中才动手；若聊天意图未被识别，提示用户说「直接开工」或使用面板、/swarm start。`;
+  if (state.phase === 'paused') return '蜂群已暂停。仅只读说明进度、在途与退出情况，不派工或主动推进；等用户明确说「恢复派工」、使用面板或 /swarm resume。';
+  if (state.phase !== 'running') return '';
+  const {settings: s} = state;
+  const flow = {
+    continuous: '阶段汇报不等于审批。继续到交付，不要询问是否下一步。',
+    stage: '每个主要阶段完成后用 milestone 记录并暂停，等用户继续。',
+    checkpoint: '到用户指定节点用 milestone 并设 checkpoint=true 暂停；其余继续。',
+  }[s.mode];
+  const process = {
+    adaptive: '轻量起步，按真实需要在任务板补接口、失败结论或检查点，不预建文档。',
+    light: '只用会话和看板协调，不创建额外的管理资料。',
+    enhanced: '在任务说明中补关键接口、阶段计划与交接证据，milestone 记决定及失败路线。',
+    full: '按项目规范先写正式规格、实施计划和验收映射，再实施、测试与复盘。',
+  }[s.engineering];
+  return `蜂群执行中。你是总 Leader，只管理、只读复核、对用户交付；代码、文档、命令、实测和集成都委派执行员，繁忙就排队，不亲自执行。先用 swarm_control status 核对角色和 parent，不按编号猜。${organize}
+本轮目标以用户最新约定为准；无明确范围先 block。用一句话说明阵容、理由和余量，不重复求批。优先复用原负责人；按接口和验收拆分，dispatch 分批并发派给直属：组长只收 kind=module、paths=[] 的模块目标，由他拆解、派本组、验收；直属 Staff 收 kind=execute。无直属 Staff 时把集成验证也交给组长安排。不越级。依赖先 plan 再按 task 派就绪卡。组内待命、排队、复核由插件推进，不重复派。模块受阻时解决原因并按原 task 补 brief 重派。只剩等待就结束本轮对话，不轮询。
+进展先查 status：区分卡片事实、带时间的成员自报和未确认项；用户要求组长核实时，分别用 consult 传 seat 与 text，只咨询不验收。依赖暂停或待复验的工作不可使用。保护用户修改，共用接口先约定，独占操作串行，不擅建工作树。正式变化用 change 标受影响卡；仅讨论不变更。收到模块简报后只读检查变更和测试证据，有问题安排返工。finish 需结果和真实证据；按返回值区分交付、释放、冷待命。必须用户协助才 block。${flow} ${process} 汇报：${s.report === 'quiet' ? '仅关键风险与交付' : s.report === 'detail' ? '阶段与重要进展，附实际证据' : '主要阶段、首次可见成果和重要变化'}。授权由用户控制。`;
+}
+
+export function briefFor(slot, task, version, supplement = '') {
+  if (slot.role === 'captain') return `蜂群组长：${slot.id}，纯管理，只读分析、拆解、组内委派和验收。不得写文件、跑命令或亲自执行。检查可用技能和工具，调用匹配项。模块 ${task.id} V${version}：${task.subject}\n${task.description}\n${supplement}\n职责：${slot.duty || '按模块目标安排'}。用 team_task_list/get 读取本模块，按最新 revision 用 team_task_update claim 领取自己的管理卡。swarm_group status 查看本组 Staff、子卡和回报。将独立工作、测试和写入委派本组，dispatch 一批 jobs 后直接结束本轮，不要 complete、release、等待或轮询；宿主安排待命，回报后重新领模块卡复核。返工或失败用原 task 补 brief 再派。全组交付并核验证据后用 accept 提交结论与证据，不能解决则 block。验收或阻塞后立即结束。只向总管简报，不转发原始日志。`;
+  const role = `执行员，上级 ${slot.parent}。先领卡再执行，关键进展、阻塞或改向用 swarm_progress 简短自报（不含日志、机密），最终简报自动交给上级。`;
+  return `蜂群席位 ${slot.id}，${role} 需求版本 ${version}。职责：${slot.duty || '按任务分工'}。先检查本会话可用技能和工具，调用匹配项。只做 ${task.id}：${task.subject}。\n${task.description}\n${supplement}\n用 team_task_list/get 读卡，pending 且就绪时以最新 revision 执行 team_task_update claim；若已由你持有则继续，非本人持有或被阻塞就报告。允许写入：${task.writeScopes.length ? task.writeScopes.join('、') : '无，只读'}。共享目录，不覆盖他人修改，不派人、不跨群、不创建额外管理资料或工作树。若指令与最新卡冲突，停止受影响工作。完成自检，读最新版本再 complete。阻塞时保留证据并 release。仅在最后简报任务号、结论与改动、验证方法和真实结果、证据位置、风险或待协调项。不要粘贴整段日志、源码或重复任务卡。随后待命，不自行领下一项。`;
+}
+
+const string = {type:'string'};
+const strings = {type:'array', items:string};
+const job = {type:'object', additionalProperties:false, properties:{
+  kind:{type:'string',enum:['execute','module'],description:'新卡默认 execute；组长必须显式 module，paths=[]；已有卡类型不变'},
+  seat:{...string,description:'dispatch 或规划 module 必填，直属席位 ID'}, task:{...string,description:'现有原生任务 ID；新卡不填'},
+  subject:string, brief:{...string,description:'新卡必填：明确范围、输入、验收；已有卡可补充背景'},
+  paths:{...strings,description:'新卡必填，相对路径列表；只读传 []'}, blockedBy:strings,
+}};
+
+export function controlTool(execute) {
+  return {
+    name:'swarm_control',host:'independent',
+    description:'总 Leader 纯管理：status 查编制与进度；regroup 按额度调配；consult 咨询待复核组长；plan 建卡；dispatch 派直属执行员或委任组长；steer 纠偏直属成员；expand 增员；change 登记变更；milestone 汇报；block 暂停；finish 查验证据后交付。',
+    parameters:{type:'object',additionalProperties:false,required:['action'],properties:{
+      action:{type:'string',enum:['status','regroup','consult','plan','dispatch','steer','expand','change','milestone','block','finish']},
+      roster:{type:'array',description:'regroup 必填：完整名单，另用 text 说明理由。parent 是 lead 或组长 id；可选 duty 会锁定席位。',items:{type:'object',additionalProperties:false,required:['id','role','parent'],properties:{id:string,role:{type:'string',enum:['captain','staff']},parent:string,duty:string}}},
+      jobs:{type:'array',items:job}, seat:string,count:{type:'integer'},
+      text:{...string,description:'消息、增员理由、变更内容、阶段进展、阻塞原因或交付物说明'},
+      affected:{...strings,description:'change 受影响的本轮任务 ID；纯新增传 []'},
+      checkpoint:{type:'boolean'}, evidence:{...string,description:'finish 必填：实际执行的集成验证及结果、证据位置'},
+    }},
+    output:{schema:string,render:(_args,value)=>[{type:'text',text:value}]}, execute,
+  };
+}
+
+export function progressTool(execute) {
+  return {name:'swarm_progress',host:'independent',description:'只更新本人已领卡的自报，不完成任务。简述当前步骤、已完成、下一步、阻塞和证据位置，不附日志。',
+    parameters:{type:'object',additionalProperties:false,required:['text'],properties:{text:string}},
+    output:{schema:string,render:(_args,value)=>[{type:'text',text:value}]},execute};
+}
+
+export function groupTool(execute) {
+  return {
+    name:'swarm_group',host:'independent',
+    description:'组长专用。status 查本模块与下属回报；dispatch 向本组执行员排队派工，提交后结束本轮；accept 验收；block 上报阻塞。',
+    parameters:{type:'object',additionalProperties:false,required:['action'],properties:{
+      action:{type:'string',enum:['status','dispatch','accept','block']},
+      jobs:{type:'array',items:{...job,properties:{...job.properties,kind:{type:'string',enum:['execute']},
+        seat:{...string,description:'本组 Staff 席位，必填；同席多卡串行'},
+        task:{...string,description:'重派已有子卡填原 ID，可补 brief；不填则新建。blockedBy 只能引用本模块已有子卡。'}}}},
+      text:{...string,description:'accept 结论或 block 原因；派工时可写给下次复核的交接说明'},
+      evidence:{...string,description:'accept 必填，验证方法、实际结果与证据位置'},
+    }},
+    output:{schema:string,render:(_args,value)=>[{type:'text',text:value}]}, execute,
+  };
+}
