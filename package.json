@@ -1,6 +1,6 @@
 {
   "name": "@local/swarm-mode",
-  "version": "0.4.0-rc.1",
+  "version": "0.4.0-rc.2",
   "description": "Session-scoped swarm teams for DeepSeek Harness",
   "private": true,
   "type": "module",

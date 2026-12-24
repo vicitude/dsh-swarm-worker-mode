@@ -26,7 +26,8 @@ window.__ModuleLoader__.load({
       pausedInfo: ['新派工已暂停。请核对占用；已开始的工作或外部进程可能仍在继续。', 'New assignments paused. Check usage: work in progress or external processes may still be running.'],
       retryHalt: ['再次请求全停', 'Retry halt'],
       haltHint: ['请求成员立即停下，保留本轮。外部进程可能继续。', 'Request an immediate stop without ending the round. External processes may continue.'],
-      legacy: ['面板与宿主插件版本不一致。请更新到同一版本。旧版仅保留查看、暂停和关闭。', 'Panel and host versions differ. Update both to the same version. Only viewing, pausing and turning off are available.'],
+      legacy: ['蜂群后端仍是旧版，仅支持查看、暂停和关闭。请先结束在途工作，确认插件已更新，再完全退出并重开 DSH Desktop。', 'The swarm host is outdated. Only viewing, pausing and turning off are available. Finish active work, check the plugin update, then fully quit and reopen DSH Desktop.'],
+      draftHint: ['有未提交的设置或目标', 'Unsubmitted settings or goal'],
       legacyOff: ['关闭蜂群', 'Turn off'], legacyConfirm: ['确认关闭', 'Confirm turn off'],
       latest: ['上次同步', 'Last synced'], check: ['释放待核实', 'Release unverified'], stale: ['状态未确认，请先刷新。', 'State unconfirmed. Refresh before proceeding.'],
       close: ['收起面板', 'Close panel'], reload: ['刷新', 'Refresh'], loading: ['正在同步…', 'Syncing…'],
@@ -541,21 +542,39 @@ window.__ModuleLoader__.load({
       return true; // Host is authoritative and validates revision, phase and payload.
     }
 
-    // Keep one isolated draft per mounted session. No command runs at mount or on a timer.
-    function Dock({ t, sessionId, useDocumentPortal, execute }) {
+    // DSH provides one stable inputActions object per session binding. The two
+    // layouts share the editor, not the visibility or a destructive confirmation.
+    function createEditors() {
+      const sessions = new WeakMap();
+      return (binding, sessionId) => {
+        const existing = sessions.get(binding);
+        if (existing?.sessionId === sessionId) return existing;
+        let snapshot = { view: null, draft: null, goal: '', tab: 'crew', selected: 's1',
+          error: '', feedback: '', busy: false, conflict: false };
+        const listeners = new Set();
+        const editor = {
+          sessionId, read: () => snapshot,
+          subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+          set(key, value) {
+            if (snapshot[key] === value) return;
+            snapshot = { ...snapshot, [key]: value };
+            for (const fn of listeners) fn();
+          },
+        };
+        sessions.set(binding, editor);
+        return editor;
+      };
+    }
+    function Dock({ t, sessionId, useDocumentPortal, execute, editor, hero }) {
       const Portal = useDocumentPortal();
       const [open, setOpen] = useState(false);
-      const [view, setView] = useState(null);
-      const [draft, setDraft] = useState(null);
-      const [goal, setGoal] = useState('');
-      const [tab, setTab] = useState('crew');
-      const [selected, pick] = useState('s1');
-      const [error, setError] = useState('');
-      const [feedback, setFeedback] = useState('');
-      const [busy, setBusy] = useState(false);
       const [confirming, confirm] = useState('');
-      const [conflict, setConflict] = useState(false);
-      const inflight = useRef(false);
+      const { view, draft, goal, tab, selected, error, feedback, busy, conflict } =
+        React.useSyncExternalStore(editor.subscribe, editor.read);
+      const setter = key => value => editor.set(key, value);
+      const setView = setter('view'), setDraft = setter('draft'), setGoal = setter('goal');
+      const setTab = setter('tab'), pick = setter('selected'), setConflict = setter('conflict');
+      const setBusy = setter('busy'), setError = setter('error'), setFeedback = setter('feedback');
       const settings = draft ? project(draft) : view?.settings;
       const review = open && draft && reviewDraft(draft, view.settings, settings.members);
       const phase = view?.phase;
@@ -585,8 +604,7 @@ window.__ModuleLoader__.load({
       };
       const close = () => { setOpen(false); confirm(''); };
       const send = async (action, extra = {}) => {
-        if (inflight.current || !allowed(view, action)) return false;
-        inflight.current = true;
+        if (editor.read().busy || !allowed(view, action)) return false;
         setBusy(true); setFeedback(''); setError(''); confirm('');
         try {
           const payload = action === 'status' ? { action } : { action, rev: view.rev, ...extra };
@@ -615,12 +633,13 @@ window.__ModuleLoader__.load({
           setError(cause?.message || String(cause));
           return false;
         } finally {
-          inflight.current = false; setBusy(false);
+          setBusy(false);
         }
       };
-      const dock = button([glyph, t('title'), dirty ? ' •' : ''], () => {
+      const pending = dirty || !!goal.trim();
+      const dock = button([glyph, t(hero ? 'panel' : 'title'), pending ? ' •' : ''], () => {
         setOpen(true); send('status');
-      }, false, 'lsw-open', { title: t('panel'), 'aria-haspopup': 'dialog', 'aria-expanded': open });
+      }, false, 'lsw-open', { title: pending ? `${t('panel')} · ${t('draftHint')}` : t('panel'), 'aria-haspopup': 'dialog', 'aria-expanded': open });
       // A closed dock cannot know about a newer chat command. Do not advertise stale phase/usage.
       if (!open) return h(React.Fragment, null, h('style', null, dockCss), dock);
       const shared = { view, settings, edit, t };
@@ -711,10 +730,14 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
           name: 'conversation.chat.commandview', key: 'swarm', locale: NS,
         }, CommandRow));
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock', id: 'local-swarm-mode', order: 5, locale: NS,
+        const editorFor = createEditors();
+        const register = (name, id, order, hero) => ctx.slots.inject(name, () => ctx.slots.register({
+          name, id, order, locale: NS,
           inject: () => ({ execute: (sessionId, line) => ctx.remote.commands.execute(sessionId, line, []) }),
-        }, props => h(Dock, { ...props, key: props.sessionId })));
+        }, props => h(Dock, { ...props, key: props.sessionId, hero,
+          editor: editorFor(props.inputActions, props.sessionId) })));
+        register('conversation.composer.dock', NS, 5, false);
+        register('conversation.hero.options', `${NS}-hero`, 20, true);
       },
     };
   },
