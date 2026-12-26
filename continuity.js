@@ -54,6 +54,9 @@ export function snapshot(s) {
   const retired=['off','done'].includes(s.phase);
   return {phase:s.phase,teamId:s.teamId,round:s.round,run:s.run,rev:s.rev,version:s.version,
     settings:retired?null:s.settings,base:retired?null:s.base,changedTeam:s.changedTeam,
+    // Preserve only explicit follow locks for the upcoming round. No AI
+    // override, agreement or per-item evidence survives into the next one.
+    following:['standby','align'].includes(s.phase)?[...s.following]:[],
     goal:summary(s.goal,2000),note:summary(s.note,6000),history:s.history,formationReason:summary(s.formationReason,500),
     snapshots:retired?[]:[...s.snapshots.values()].map(x=>({...x,text:summary(x.text)})),
     direct:retired?[]:[...s.direct],owners:[...s.unresolved,...owners],
@@ -71,6 +74,8 @@ export function restore(s,r) {
     [null,'standby','done','off'].includes(r.afterRelease) &&
     (retired ? !r.grants.length && !r.direct.length && !r.settings : r.grants.length>0));
   const settings=retired?null:normalize(r.settings),base=r.base?normalize(r.base):null;
+  const following=r.following??[];
+  check(Array.isArray(following) && following.every(id=>['standby','align'].includes(r.phase) && settings.members.some(m=>m.id===id && !m.route)));
   const history=r.history.map(h=>{check(h && typeof h.run==='string' && typeof h.note==='string');return h;});
   const direct=new Map(r.direct), snaps=new Map(r.snapshots.map(v=>[v.seat,v]));
   for(const [seat,m] of direct) check(seat===m.id && typeof m.child==='string' && typeof m.name==='string');
@@ -78,7 +83,7 @@ export function restore(s,r) {
   for(const owner of r.owners) check(typeof owner.child==='string' && owner.child && typeof owner.task==='string' &&
     settings?.members.some(m=>m.id===owner.seat) && r.rows.some(t=>t.id===owner.task));
   check(!inert.has(r.phase) || (!r.owners.length && !r.changedTeam));
-  Object.assign(s,{settings,base,history,rev:r.rev+1,round:r.round,teamId:r.teamId,run:r.run,version:r.version,
+  Object.assign(s,{settings,base,history,following:new Set(following),rev:r.rev+1,round:r.round,teamId:r.teamId,run:r.run,version:r.version,
     formationReason:r.formationReason,goal:r.goal,note:r.note,grants:r.grants,transfers:r.transfers,
     lastTasks:r.rows,phase:r.phase,changedTeam:r.changedTeam,unresolved:r.owners,afterRelease:r.afterRelease,
     outcome:r.outcome,direct,snapshots:snaps,stale:new Set(r.stale),ids:new Set(r.rows.map(row=>row.id))});

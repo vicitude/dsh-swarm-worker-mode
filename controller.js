@@ -1,8 +1,11 @@
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {preset, freePreset, normalize, portable, liveEdit, grow, routeFor, overlap, match, regroup} from './policy.js';
 import {summary, snapshot, restore, recordRound} from './continuity.js';
 import {briefFor} from './roles.js';
 import {Modules,checkFormation} from './modules.js';
+import {routeCommand, effectiveRoute, sameRoute, manualRoutes, seatState, effortFor} from './routing.js';
+import {validateConsensus,formatConsensus,checkCoverage} from './alignment.js';
 
 const check = (ok, message) => { if (!ok) throw new Error(message); };
 function text(value, max = 2000, empty = false) {
@@ -41,6 +44,9 @@ export class Swarm {
   }
   reset() {
     this.outcome=this.afterRelease=null;
+    this.consensus=null;
+    this.autoLevels=new Map();
+    this.following=new Set();
     this.transfers=[];
     this.held=new Set();
     this.halted=false;
@@ -141,8 +147,53 @@ export class Swarm {
     return {id,subject,status,ready,ownerName,held:active(this.phase)&&this.isHeld(id),kind:'execute',group:'lead',seat:this.assignments.get(id),...this.groups.fields(id)};
   }
   roster() { return [...this.members.values()].map(({id, active, name, task})=>({id,active,name,task})); }
+  seats(settings=this.settings) {
+    const leader=this.root.model.current();
+    return settings.members.map(m=>seatState(m,leader,this.members.get(m.id),this.autoLevels.get(m.id),this.following.has(m.id)));
+  }
+  resolveRoute(slot,routes) {
+    const leader=this.root.model.current();
+    return routeFor({route:effectiveRoute(slot,leader,this.autoLevels.get(slot.id))},leader,routes);
+  }
+  // Auto choices are ephemeral overlays, never a mutation of the user's route.
+  // A manual return to follow wins over later AI changes for this round.
+  applyRoutes(next,touched) {
+    for (const id of this.following) if (!next.members.some(m=>m.id===id)) this.following.delete(id);
+    for (const id of touched) {
+      this.autoLevels.delete(id);
+      if (next.members.some(m=>m.id===id && !m.route)) this.following.add(id);
+      else this.following.delete(id);
+    }
+    if (!next.autoEffort) this.autoLevels.clear();
+    // Temporary budget rollback must not roll back unrelated user route edits.
+    if (this.base) {
+      this.base.autoEffort=next.autoEffort;
+      for (const m of this.base.members) {
+        const changed=next.members.find(n=>n.id===m.id && touched.has(n.id));
+        if (changed && m.role===changed.role && m.parent===changed.parent && m.duty===changed.duty) m.route=changed.route;
+      }
+    }
+    this.settings=next;
+  }
+  async adjustEffort(args,signal) {
+    const slot=this.settings.members.find(m=>m.id===args.seat);
+    check(this.settings.autoEffort,'用户未授权自动调整推理强度');
+    check(slot,'席位不存在');
+    check(!slot.route && !slot.duty.trim() && !this.following.has(slot.id),'用户已手动指定模型、跟随或职责，禁止自动调档');
+    check(Object.keys(args).every(k=>['action','seat','text'].includes(k)),'自动调档只能指定席位和强度，不能调整模型');
+    const effort=text(args.text,256);
+    const routes=await this.host.routes(signal), leader=this.root.model.current();
+    const value=effortFor(leader,routes,effort);
+    routeFor({route:effectiveRoute(slot,leader,value)},leader,routes);
+    signal.throwIfAborted();
+    check(this.phase==='running' && !this.barriers,'调度已停止或待处理用户指令');
+    this.autoLevels.set(slot.id,value);
+    this.rev++;
+    this.log(`${slot.id} 自动调档 ${value}，下次派工生效`);
+    return this.seats().find(m=>m.id===slot.id);
+  }
   details(n=12) {
-    return {round:this.round,teamId:this.teamId,held:[...this.held],locked:this.locked,
+    return {round:this.round,teamId:this.teamId,held:[...this.held],locked:this.locked,consensus:this.consensus,
       needsRetest:[...this.stale],halted:this.halted,recoveryTarget:this.afterRelease??'standby',
       pendingExits:[...this.unresolved.map(({seat,task})=>({seat,task})),...this.busy.map(({id:seat,task})=>({seat,task}))],
       uncertain:this.phase==='recovery'||!!this.unresolved.length,baseBudget:this.base?.ceiling??null,
@@ -157,7 +208,7 @@ export class Swarm {
       phase:this.phase,run:this.run,goal:this.goal,version:this.version,mode:s.mode,checkpoint:s.checkpoint,
       note:this.note,parallel:s.parallel,running:this.busy.length,capacity:this.host.capacity(),
       expansion:{ask:s.ask,auto:s.auto,ceiling:s.ceiling,request:this.request},
-      seats:s.members.map(({id,role,parent,duty,route})=>({id,role,parent,duty:duty.slice(0,180),locked:!!(route||duty.trim())})),
+      autoEffort:s.autoEffort,seats:this.seats(),
       roster:this.roster(),tasks:this.tasks().filter(t=>!this.groups.work.has(t.id)),modules:this.groups.summaries(),
       needsRetest:[...this.stale],events:this.events.slice(0,4)};
   }
@@ -168,7 +219,7 @@ export class Swarm {
     try { routes = await this.host.routes(signal); }
     catch (e) { note = `${note}\n模型列表不可用：${reason(e)}`.trim(); }
     return {...this.details(),capacity:this.host.capacity(),phase:this.phase,rev:this.rev,run:this.run,settings,limit:this.limit,running:this.busy.length,
-      leader:this.root.model.current() ?? {},routes,templates,defaults,goal:this.goal,note,
+      leader:this.root.model.current() ?? {},routes,seats:this.seats(settings),templates,defaults,goal:this.goal,note,
       tasks:this.tasks(),request:this.request,roster:this.roster(),events:this.events,team:this.team};
   }
   async restoreTeam() {
@@ -237,6 +288,8 @@ export class Swarm {
     }
     this.rev++;
     this.phase=this.afterRelease??'standby';
+    this.consensus=null;
+    this.autoLevels.clear();this.following.clear();
     this.members.clear();this.groups=new Modules(this);this.held.clear();this.retries.clear();
     this.request=null;this.halted=false;
     // snapshot() already strips grants and settings for a retired team. Keep
@@ -297,10 +350,49 @@ export class Swarm {
         catch(e) { this.phase = 'off'; this.host.detach(); throw e; }
         break;
       }
+      case 'route': {
+        check(p.origin==='chat' && (live || ['align','standby'].includes(this.phase)), '请在蜂群中直接发送完整调档指令');
+        const command=routeCommand(p.text);
+        check(command,'未识别完整调档指令');
+        const routes=await this.host.routes(signal);
+        const {settings,ids}=manualRoutes(this.settings,command,this.root.model.current(),routes,this.autoLevels);
+        signal.throwIfAborted();
+        this.applyRoutes(settings,ids);
+        grant();
+        this.log(`用户调整 ${[...ids].join('、')} 的模型路由，下次派工生效`);
+        break;
+      }
       case 'save': {
-        const next = live ? liveEdit(this.settings,p.settings,this.limit) : normalize(p.settings,this.limit);
+        const incoming=normalize(p.settings,this.limit);
+        const follow=p.followSeats??[];
+        // A pure revocation neither needs a working catalog nor triggers a
+        // refill (which itself resolves routes). Never accept bundled edits here.
+        if (this.settings?.autoEffort && Array.isArray(follow) && !follow.length &&
+            isDeepStrictEqual(incoming,{...this.settings,autoEffort:false})) {
+          this.applyRoutes(incoming,new Set());
+          if (this.teamId) grant();
+          this.rev++;
+          this.log('用户已撤销自动调档授权，在途成员不变');
+          if (this.phase==='running') this.host.notice('用户已撤销自动调档授权，请用 swarm_control status 核对最新席位。');
+          return;
+        }
+        const next = live ? liveEdit(this.settings,incoming,this.limit) : incoming;
         check(next.mode !== 'checkpoint' || next.checkpoint.trim(), '请写明暂停检查点');
-        this.settings = this.phase === 'off' || this.phase === 'done' ? portable(next) : next;
+        check(Array.isArray(follow) && follow.every(id=>next.members.some(m=>m.id===id && !m.route)), '恢复跟随需要有效且未指定模型的席位');
+        const touched=new Set(follow);
+        for (const m of next.members) {
+          const old=this.settings?.members.find(x=>x.id===m.id);
+          if (!sameRoute(m.route,old?.route)) touched.add(m.id);
+        }
+        if (next.autoEffort!==!!this.settings?.autoEffort || touched.size || next.members.some(m=>m.route) || this.autoLevels.size) {
+          const routes=await this.host.routes(signal), leader=this.root.model.current();
+          for (const m of next.members) {
+            const level=next.autoEffort && !touched.has(m.id) && this.autoLevels.get(m.id);
+            routeFor({route:effectiveRoute(m,leader,level)},leader,routes);
+          }
+          signal.throwIfAborted();
+        }
+        this.applyRoutes(this.phase === 'off' || this.phase === 'done' ? portable(next) : next,touched);
         if (!live) {
           this.formationReason='';
           this.pruneDirect();
@@ -323,6 +415,11 @@ export class Swarm {
         if (p.action === 'default') check(['global','project'].includes(scope),'偏好范围无效');
         const name = scope === 'templates' ? text(p.name,40) : '';
         const value = p.action === 'removeTemplate' || (p.action === 'default' && p.settings === null) ? null : portable(p.settings);
+        if (value?.members.some(m=>m.route)) {
+          const routes=await this.host.routes(signal);
+          for (const m of value.members) if (m.route) routeFor(m,null,routes);
+          signal.throwIfAborted();
+        }
         await this.host.save(scope,name,value);
         break;
       }
@@ -337,11 +434,12 @@ export class Swarm {
         check(s.mode !== 'checkpoint' || s.checkpoint.trim(),'请填写检查点');
         this.host.preflight();
         const routes = await this.host.routes(signal);
-        for (const m of s.members) routeFor(m,this.root.model.current(),routes);
+        for (const m of s.members) this.resolveRoute(m,routes);
         signal.throwIfAborted();
         if (first) {
           const transfers=this.phase==='align'?this.transfers:[];
-          this.reset();this.transfers=transfers;
+          const following=this.following;
+          this.reset();this.transfers=transfers;this.following=following;
           this.run=randomUUID().slice(0,8);this.round++;
           this.goal=goal;
         }
@@ -405,14 +503,14 @@ export class Swarm {
       default: throw new Error('未知蜂群操作');
     }
     this.rev++;
-    if (live && ['save','reject','approve','budget','hold','unhold'].includes(p.action) && this.phase === 'running') {
+    if (live && ['save','route','reject','approve','budget','hold','unhold'].includes(p.action) && this.phase === 'running') {
       this.host.notice('用户已调整蜂群配置或审批，请用 swarm_control status 获取最新席位和权限。');
     }
     if (live && this.phase==='running') await this.pump(signal);
   }
   reform(args) {
     check(['align','running','standby'].includes(this.phase),'仅在对齐、待命或执行时调配');
-    const why=text(args.text,500), locked=new Set([...this.held,...this.busy.map(m=>m.id),...this.groups.consults.keys()]);
+    const why=text(args.text,500), locked=new Set([...this.held,...this.following,...this.busy.map(m=>m.id),...this.groups.consults.keys()]);
     for (const m of this.groups.modules.values()) if (m.stage!=='accepted') locked.add(m.seat);
     for (const w of this.groups.work.values()) if (!this.groups.done(w)) locked.add(w.seat);
     for (const item of this.retries.values()) locked.add(item.seat);
@@ -428,6 +526,8 @@ export class Swarm {
       const handoff=this.snapshots.get(m.id);
       moves.push({seat:m.id,from:m.parent,to:target?.parent??null,task:handoff?.task,text:handoff?.text,why:summary(why,500),at:new Date().toISOString()});
       this.direct.delete(m.id);this.members.delete(m.id);
+      this.autoLevels.delete(m.id);
+      if (!target) this.following.delete(m.id);
     }
     this.transfers=[...this.transfers,...moves].slice(-64);
     this.settings=next;this.request=null;this.formationReason=why;this.rev++;
@@ -444,6 +544,13 @@ export class Swarm {
     check(this.team, '原生团队开关已关闭，请暂停并核实');
     const s = this.settings;
     switch (args.action) {
+      case 'effort': return this.adjustEffort(args,signal);
+      case 'consensus': {
+        check(!this.ids.size && !this.consensus,'仅能在本轮首次建卡前登记一次共识');
+        this.consensus=validateConsensus(args.consensus);
+        this.log(`已登记本轮共识，${this.consensus.acceptance.length} 项验收标准`);
+        return {consensus:this.consensus,version:this.version};
+      }
       case 'consult': return this.groups.consult(args.seat,text(args.text,500),signal);
       case 'plan': case 'dispatch': return this.batch(args.jobs,args.action === 'dispatch',signal);
       case 'steer': {
@@ -487,6 +594,7 @@ export class Swarm {
         check(tasks.length && tasks.length === this.ids.size && tasks.every(t=>t.status === 'completed'), '必须有本批次任务且全部通过，再交付');
         check(!this.stale.size,'仍有变更后未复验任务');
         check(this.groups.allAccepted(),'仍有模块未经组长验收');
+        if (this.consensus) checkCoverage(this.consensus,args.checks);
         await this.stop(s.after==='disband'?'done':'standby',`${message}\n验证：${evidence}`,'delivered');
         return `已交付，本蜂群占用 0，${this.phase==='standby'?'原团队冷待命':'一次性团队已解散'}。${this.note}`;
       }
@@ -567,7 +675,7 @@ export class Swarm {
         check(!clash,'写入范围重叠，请拆分目录或等待前项交付');
         writing.push(paths);
       }
-      const route = dispatch ? routeFor(slot,this.root.model.current(),routes) : null;
+      const route = dispatch ? this.resolveRoute(slot,routes) : null;
       return {card,input,slot,route,supplement,kind};
     });
     const outcomes = [];
@@ -613,8 +721,10 @@ export class Swarm {
       const amendments = this.changes.get(card.id)?.text;
       const last=this.snapshots.get(id);
       const handoff=last && `上次记录（只作参考，不沿用许可或验收）：${last.task} ${last.text}`;
-      const prompt = blocks(consult?`蜂群组长 ${id} 仅只读咨询：${consult}。查看 swarm_group status、原生任务板和必要证据。不能领卡、派工或验收。只回复结论、时间和证据不足项。`:
-        briefFor(slot,card,this.version,[handoff,amendments,supplement].filter(Boolean).join('\n')));
+      const agreement=this.consensus && formatConsensus(this.consensus);
+      const latest=amendments && `以下为本卡正式变更，冲突处以变更为准：\n${amendments}`;
+      const prompt = blocks(consult?[agreement,latest,`蜂群组长 ${id} 仅只读咨询：${consult}。查看 swarm_group status、原生任务板和必要证据。不能领卡、派工或验收。只回复结论、时间和证据不足项。`].filter(Boolean).join('\n'):
+        briefFor(slot,card,this.version,[handoff,agreement,supplement,latest].filter(Boolean).join('\n')));
       // Persist reservations before publishing an activation. Never replay a send
       // whose delivery is uncertain; only a confirmed absent cold target is replaced.
       if(resume && !prior){
@@ -627,7 +737,10 @@ export class Swarm {
       await this.persist();ready();
       if (resume) {
         try {
-          if (!prior || JSON.stringify(route)!==JSON.stringify(saved.route)) await this.host.select(child,route,signal);
+          // A failed send or external edit can invalidate the old selection.
+          // Reassert it while idle and require an exact receipt before delivery.
+          const selected=await this.host.select(child,route,signal);
+          check(sameRoute(route,selected),'宿主返回的模型路由与请求不一致，未发送任务');
           ready();await this.host.send(child,prompt,signal);
         } catch(e) {
           if(member.runId || !['NOT_RESUMABLE','AGENT_NAME_NOT_FOUND'].includes(e.code)) throw e;

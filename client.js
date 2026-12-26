@@ -44,8 +44,10 @@ window.__ModuleLoader__.load({
       crew: ['编队', 'Team'], rules: ['执行策略', 'Execution'], library: ['模板与偏好', 'Templates'], progress: ['进度', 'Progress'], history: ['轮次历史', 'History'],
       seats: ['已编制', 'Assigned seats'], parallel: ['并发上限', 'Concurrency'], preset: ['快捷编队', 'Presets'],
       budget: ['成员额度', 'Seat budget'], usage: ['本蜂群占用', 'Swarm usage'], host: ['DSH 会话树占用', 'DSH session tree'], remaining: ['剩余', 'Free'],
-      temp: ['仅本轮生效，结束后恢复原编队和设置。原额度', 'Temporary settings. The original team and settings return after this round. Original budget'],
-      tempSave: ['仅本轮使用此额度', 'Apply budget for one round'], tempHint: ['本轮结束后恢复原编队及全部设置。', 'The original roster and all settings return at the end of this round.'],
+      temp: ['临时额度 · 原额度', 'Temporary budget · Original budget'],
+      tempHint: ['回到待命时恢复原编队和设置，但保留原岗位手调的模型与强度、自动调档授权。自动档位和固定跟随锁不跨轮。', 'Standby restores the original team and settings except manual model and effort edits on unchanged seats and the auto-effort permission. Automatic levels and follow locks expire at round end.'],
+      oldTemp: ['仅本轮生效，结束后恢复原编队和设置。原额度', 'Temporary settings. The original team and settings return after this round. Original budget'],
+      tempSave: ['仅本轮使用此额度', 'Apply budget for one round'], oldTempHint: ['本轮结束后恢复原编队及全部设置。', 'The original roster and all settings return at the end of this round.'],
       retainBudget: ['保留当前编队和全部设置', 'Keep current team and all settings'], savedBudget: ['额度已更新', 'Budget updated'],
       pendingExit: ['已请求停工，等待成员退出。', 'Stop requested. Waiting for agents to exit.'],
       cleanExit: ['核对后完成解散', 'Verify and finish disbanding'], cleanConfirm: ['已核实，完成解散', 'Verified, finish disbanding'],
@@ -70,6 +72,9 @@ window.__ModuleLoader__.load({
       countHint: ['名额不含 Leader。组长工作时占并发，派工后待命，由新事件唤醒。', 'Slots exclude the Leader. Active captains count toward concurrency. After dispatch, they wait for events.'],
       dispatchHint: ['Leader 和组长只读。Leader 给组长派管理卡，给直属执行员派执行卡。组长只给组内执行员派工。', 'The Leader and captains are read-only. The Leader assigns management cards to captains and execution cards to direct staff. Captains delegate only to their own staff.'],
       locked: ['本轮执行期间，面板只允许追加直属执行员，不能改动已有岗位。', 'During a round, this panel can only append direct staff. Existing positions cannot be edited.'],
+      liveRoutes: ['可改模型和推理强度，保存后下次派工生效，不打断在途工作。编队只可追加直属执行员。', 'Model and effort changes apply on the next assignment, without interrupting current work. Only direct staff can be added.'],
+      editRoutes: ['调整成员模型或推理强度，请前往「编队」。', 'Go to Team to change agent models or reasoning effort.'],
+      oldRoutes: ['当前后端不支持执行中调档。', 'This host does not support live route edits.'],
       needStaff: ['开工需要执行员。请在「编队」增加执行员或将组长改为执行员。', 'Before starting, add staff in Team or change a captain’s role to Staff.'],
       needReports: ['请在「编队」调整执行员的「直属上级」。缺少下属的组长', 'Update “Reports to” for staff in Team. Captains without staff'],
       add: ['增加一人', 'Add agent'], remove: ['移除成员', 'Remove agent'], member: ['成员', 'Agent'],
@@ -79,6 +84,29 @@ window.__ModuleLoader__.load({
       captainHint: ['移除组长或改为执行员后，下属将直属 Leader。', 'Removing or demoting a captain moves their agents under the Leader.'],
       route: ['模型', 'Model'], effort: ['推理强度', 'Reasoning effort'], modelDefault: ['模型默认', 'Model default'],
       inherit: ['跟随 Leader 的模型与推理', 'Use Leader model and reasoning'], unavailable: ['不可用', 'Unavailable'],
+      autoEffort: ['允许 Leader 自动调节推理强度', 'Let the Leader adjust reasoning effort'],
+      autoEffortHint: ['仅执行中可调未锁定成员的强度，不换模型。关闭并保存会清除自动档，不影响在途工作。授权不随模板保存。', 'Only while running, for unlocked seats. Models stay unchanged. Saving this off clears automatic levels without interrupting work. Templates exclude this permission.'],
+      revokeOnly: ['仅保存撤权', 'Save revocation only'],
+      revokeHint: ['仅提交关闭授权，其他修改留在草稿。', 'Only revocation will be submitted. Other edits stay in the draft.'],
+      revokeError: ['未能确认撤权，请刷新核实。', 'Revocation not confirmed. Refresh to verify.'],
+      revoked: ['自动调档授权已关闭', 'Automatic effort permission is off'],
+      offlineEffort: ['模型列表暂不可用，仍可关闭授权并单独保存。重新授权前请刷新。', 'Model list unavailable. You can still turn off permission and save it separately. Refresh before granting permission.'],
+      offlineGrant: ['模型列表暂不可用，刷新后才能开启自动调档。', 'Model list unavailable. Refresh before enabling automatic effort.'],
+      afterEnable: ['启用蜂群后可授权', 'Enable the swarm first'],
+      granted: ['已开启', 'On'], denied: ['已关闭', 'Off'],
+      savedRoute: ['已保存', 'Saved'], draftRoute: ['待保存', 'Draft'], inFlight: ['当前在途', 'In flight'],
+      nextRoute: ['下次派工', 'Next assignment'], pendingRoute: ['下次生效', 'Pending next assignment'],
+      manualRoute: ['手动指定', 'Manual'], leaderRoute: ['跟随 Leader', 'Follow Leader'],
+      automaticRoute: ['自动调档', 'Automatic effort'], fixedFollow: ['本轮固定跟随', 'Follow locked this round'],
+      lockFollow: ['本轮固定跟随 Leader', 'Lock to Leader this round'],
+      nextFixedFollow: ['下一轮固定跟随', 'Follow locked for the next round'],
+      nextLockFollow: ['下一轮固定跟随 Leader', 'Lock to Leader for the next round'],
+      followHint: ['跟随 Leader 的模型与强度，禁止自动调档，轮次结束后解除锁定。', 'Follow the Leader’s model and effort without automatic adjustments. The lock expires at round end.'],
+      eligible: ['允许自动调档', 'Automatic effort allowed'], ineligible: ['不可自动调档', 'Automatic effort unavailable'],
+      deferredEffort: ['开工后可自动调档', 'Eligible after start'], pausedEffort: ['恢复后可自动调档', 'Eligible after resume'],
+      noRoutes: ['模型列表暂不可用，已保留原设置。请刷新后再切换模型或强度。', 'Model list unavailable. Selections are preserved. Refresh to change the model or effort level.'],
+      noEfforts: ['无可选档位', 'No effort levels'], pinEffort: ['只选强度也会固定当前 Leader 模型，不再跟随切换。', 'Choosing just an effort also pins the current Leader model. Later Leader changes will not apply.'],
+      pinnedEffort: ['模型与强度已在此选择中固定。改为跟随 Leader 可解除指定。', 'This selection pins both model and effort. Select Follow Leader to remove the override.'],
       leadHint: ['Leader 使用聊天输入框中的模型与推理选项。成员默认跟随，也可逐个指定。', 'Change the Leader in the chat model selector. Agents follow by default, with individual overrides.'],
       leadDuty: ['对齐目标、分配任务、验收并汇总结果', 'Align, delegate, review and summarize'],
       unknown: ['未指定', 'Not specified'], active: ['工作中', 'Active'], idle: ['空闲', 'Idle'],
@@ -184,9 +212,65 @@ window.__ModuleLoader__.load({
     const budget = s => s.formation === 'free' || s.auto ? s.ceiling : s.members.length;
     const recommended = s => s.formation === 'free' ? s.ceiling : s.members.length;
     const exceeds = (s, limit) => Math.max(s.members.length, s.parallel, s.ceiling) > limit;
-    const portable = s => ({ ...s, ask: false, auto: false, ceiling: recommended(s) });
+    const portable = s => ({ ...s, ask: false, auto: false, ...('autoEffort' in s ? { autoEffort: false } : {}), ceiling: recommended(s) });
     const member = (id, parent = 'lead', role = 'staff') => ({ id, role, parent, duty: '', route: null });
     const pinned = m => !!(m.duty.trim() || m.route);
+
+    // A v0.4 Host understands settings but not live routes. Do not infer
+    // capability from the client version or a nonempty model catalogue.
+    function hasRouting(view) {
+      return !view.legacy && typeof view.settings.autoEffort === 'boolean' && Array.isArray(view.seats) &&
+        view.settings.members.length > 0 && view.settings.members.every(m => view.seats.some(seat =>
+          seat?.id === m.id && ['manual','follow','auto'].includes(seat.routeSource) &&
+          typeof seat.followLocked === 'boolean' && ['configuredRoute','activeRoute','pendingRoute','autoEffort'].every(k => k in seat)));
+    }
+    const sameModel = (a,b) => a?.provider === b?.provider && a?.model === b?.model;
+    const sameRoute = (a,b) => sameModel(a,b) && a?.reasoningEffort === b?.reasoningEffort;
+    const hasRoutes = view => Array.isArray(view.routes) && view.routes.length > 0;
+    const canToggleEffort = (view, settings = view.settings) => hasRouting(view) && !viewOnly(view) &&
+      !inactive(view.phase) && (hasRoutes(view) || settings.autoEffort === true);
+    const tempCopy = view => hasRouting(view) ? ['temp','tempHint'] : ['oldTemp','oldTempHint'];
+    const showRouteHint = view => isLive(view.phase) && !viewOnly(view) && hasRouting(view);
+    function effortHint(view) {
+      if (inactive(view.phase)) return 'afterEnable';
+      if (!hasRoutes(view)) return view.settings.autoEffort ? 'offlineEffort' : 'offlineGrant';
+      return 'autoEffortHint';
+    }
+    function routeControls(view, settings, current, followSeats) {
+      const modern = hasRouting(view);
+      const seat = modern && view.seats.find(s => s.id === current.id);
+      const routes = Array.isArray(view.routes) ? view.routes : [];
+      const custom = current.route;
+      const target = custom || view.leader;
+      const index = routes.findIndex(r => sameModel(r,target));
+      const efforts = routes[index]?.efforts || [];
+      const readOnly = viewOnly(view) || (isLive(view.phase) && !modern);
+      const disabled = readOnly || !routes.length;
+      const following = followSeats.includes(current.id);
+      const fixed = !inactive(view.phase) && !custom && (following || seat?.followLocked || !!seat?.configuredRoute);
+      const changed = modern && (!seat || following || !sameRoute(seat.configuredRoute,custom) ||
+        settings.autoEffort !== view.settings.autoEffort || pinned(current) !== seat.locked);
+      const eligible = !!(canToggleEffort(view) && settings.autoEffort && !pinned(current) && !fixed && efforts.length);
+      const eligibility = !eligible ? 'ineligible' : view.phase === 'running' ? 'eligible'
+        : view.phase === 'paused' ? 'pausedEffort' : 'deferredEffort';
+      const planned = view.phase === 'align' || view.phase === 'standby';
+      const followLabel = planned ? 'nextFixedFollow' : 'fixedFollow';
+      const followAction = planned ? 'nextLockFollow' : 'lockFollow';
+      const canFollow = canToggleEffort(view) && !disabled && !custom && !fixed && index >= 0 && !!(settings.autoEffort || seat?.autoEffort);
+      const next = seat && (seat.pendingRoute || seat.effectiveRoute || seat.configuredRoute ||
+        (seat.autoEffort ? withEffort(view.leader || {},seat.autoEffort) : view.leader));
+      return { modern, seat, routes, index, efforts, disabled, fixed, changed, eligible, eligibility, canFollow, next, followLabel, followAction };
+    }
+    function selectModel(routes, value, current) {
+      if (!routes.length) return current;
+      if (value === '') return null;
+      const route = routes[Number(value)];
+      if (!route) return current;
+      const {provider,model,efforts} = route;
+      const reasoningEffort = current?.reasoningEffort;
+      return { provider, model, ...(reasoningEffort && efforts.includes(reasoningEffort) ? { reasoningEffort } : {}) };
+    }
+    const withEffort = ({provider,model}, value) => ({ provider, model, ...(value ? { reasoningEffort: value } : {}) });
 
     function roster(size, current = []) {
       const members = current.slice(0, size);
@@ -216,7 +300,7 @@ window.__ModuleLoader__.load({
     function changeDraft(state, patch, op, id) {
       const { raw, size } = state;
       // Keep a short undo stack for destructive operations, not every keystroke or slider tick.
-      const history = () => [{ raw, size }, ...(state.history || [])].slice(0, 16);
+      const history = () => [{ raw, size, followSeats: state.followSeats }, ...(state.history || [])].slice(0, 16);
       if (op === 'replace') {
         const next = { ...raw, ...patch };
         // Presets cannot lift a manual limit. An imported manual cap can only lower it.
@@ -230,6 +314,10 @@ window.__ModuleLoader__.load({
         const members = patch > raw.members.length ? roster(patch, raw.members) : raw.members;
         return { ...state, size: patch, raw: { ...raw, members } };
       }
+      if (op === 'follow') {
+        const next = changeDraft(state, { route: null }, 'member', id);
+        return { ...next, followSeats: [...new Set([...(state.followSeats || []), id])] };
+      }
       if (op === 'remove' || op === 'member') {
         const remove = op === 'remove';
         const members = raw.members.filter(m => !remove || m.id !== id).map(m => {
@@ -238,10 +326,40 @@ window.__ModuleLoader__.load({
           return m;
         });
         const structural = remove || patch.role === 'staff';
-        return { raw: { ...raw, members }, size: remove ? size - 1 : size,
+        const followSeats = remove || patch.route ? state.followSeats?.filter(x => x !== id) : state.followSeats;
+        return { raw: { ...raw, members }, size: remove ? size - 1 : size, followSeats,
           history: structural ? history() : state.history };
       }
       return { ...state, raw: { ...raw, ...patch } };
+    }
+    // Explicit follow is round-local intent, even when the saved override was
+    // already null. Never put it in reusable settings or the budget shortcut.
+    function savePlan(view, draft, settings) {
+      const followSeats = (draft?.followSeats || []).filter(id => settings.members.some(m => m.id === id && !m.route));
+      const dirty = !!draft && (followSeats.length > 0 || JSON.stringify(settings) !== JSON.stringify(view.settings));
+      // Revoke from the last Host snapshot, never from an unrelated draft. The
+      // exact same payload is safe if the catalogue disappears mid-request.
+      const revoke = dirty && view.settings.autoEffort === true && settings.autoEffort === false && canToggleEffort(view);
+      const grantOffline = dirty && !view.settings.autoEffort && settings.autoEffort && hasRouting(view) && !hasRoutes(view);
+      const payload = revoke ? { settings: { ...view.settings, autoEffort: false } } : followSeats.length ? { settings, followSeats } : { settings };
+      return { dirty, followSeats, payload, revoke, grantOffline };
+    }
+    function afterRevocation(view, next, draft, t) {
+      if (!hasRouting(next) || next.settings.autoEffort !== false || next.seats.some(seat => seat.autoEffort != null) ||
+        resetRequired(view, next)) throw new Error(t('revokeError'));
+      // Undoing an older roster edit must not silently restore permission.
+      const off = state => ({ ...state, raw: { ...state.raw, autoEffort: false } });
+      const remaining = { ...off(draft), history: draft.history?.map(off) };
+      return savePlan(next, remaining, project(remaining)).dirty ? remaining : null;
+    }
+    function savedChanged(prev, next) {
+      if (JSON.stringify(prev.settings) !== JSON.stringify(next.settings) || hasRouting(prev) !== hasRouting(next)) return true;
+      // Activity can settle while editing. A new automatic level or explicit
+      // follow lock, unlike in-flight activity, changes the meaning of a draft.
+      return hasRouting(next) && (!sameRoute(prev.leader,next.leader) || prev.seats.some(old => {
+        const seat = next.seats.find(s => s.id === old.id);
+        return old.followLocked !== seat?.followLocked || old.autoEffort !== seat?.autoEffort;
+      }));
     }
     function losses(before, members) {
       return before.filter(m => {
@@ -280,12 +398,13 @@ window.__ModuleLoader__.load({
     const receipt = (action, scope) => ({ save: 'saved', budget: 'savedBudget', approve: 'approved', reject: 'rejected', template: 'templateSaved', removeTemplate: 'templateRemoved',
       default: scope === 'project' ? 'projectSaved' : 'globalSaved' })[action];
 
-    function Crew({ view, settings, edit, selected, pick, t }) {
+    function Crew({ view, settings, edit, selected, pick, t, followSeats }) {
       const { members, parallel, formation, ceiling, matchParallel } = settings;
-      const { limit, routes, leader } = view;
+      const { limit, leader } = view;
       const live = isLive(view.phase);
       const readOnly = viewOnly(view);
       const locked = live || readOnly;
+      const modern = hasRouting(view);
       const free = formation === 'free';
       const seatLimit = free ? Math.min(limit, ceiling) : limit;
       const current = members.find(m => m.id === selected);
@@ -316,18 +435,9 @@ window.__ModuleLoader__.load({
           () => pick(id), false, 'lsw-node', { 'aria-pressed': active === id, title: agent?.name }),
           children.length > 0 && box('lsw-branch', children.map(node)));
       };
-      const custom = current?.route;
-      const index = custom ? routes.findIndex(r => r.provider === custom.provider && r.model === custom.model) : -1;
-      const efforts = routes[index]?.efforts || [];
-      const routeOptions = [['', t('inherit')], ...routes.map((r, i) => [String(i), routeLabel(r)])];
-      if (custom && index < 0) routeOptions.push(['-1', `${t('unavailable')} · ${routeLabel(custom)}`]);
-      const chooseRoute = value => {
-        if (value === '') return change({ route: null });
-        const choice = routes[Number(value)];
-        if (choice) change({ route: { provider: choice.provider, model: choice.model } });
-      };
+      const autoChanged = settings.autoEffort !== view.settings.autoEffort;
       return stack(card(
-        locked ? row(title(t(formation)), live && small(t('locked'))) : row(
+        locked ? row(title(t(formation)), live && small(modern ? t('liveRoutes') : `${t('locked')} ${t('oldRoutes')}`)) : row(
           ...['free','fixed'].map(mode => button(t(mode), () => switchFormation(mode), false, '', { key: mode, 'aria-pressed': formation === mode }))),
         !readOnly && small(t(free ? 'freeHint' : 'fixedHint')),
         !locked && row(small(t('preset')), ...[3,5,10].map(staff => {
@@ -347,19 +457,62 @@ window.__ModuleLoader__.load({
         !readOnly && free && ceiling === members.length && small(t('sizeHint')),
         row(box('lsw-grow', small(t(captains.length ? 'countHint' : 'flatHint'))),
           !readOnly && button(`+ ${t('add')}`, () => resize(members.length + 1), members.length >= seatLimit)),
-        captains.length > 0 && small(t('dispatchHint'))),
+        captains.length > 0 && small(t('dispatchHint')),
+        modern && !readOnly && h('label', { className: 'lsw-row' },
+          box('lsw-grow', t('autoEffort'), box('lsw-small', t(effortHint(view)))),
+          autoChanged && small(`${t('savedRoute')}: ${t(view.settings.autoEffort ? 'granted' : 'denied')} → ${t('draftRoute')}: ${t(settings.autoEffort ? 'granted' : 'denied')}`),
+          h('input', { type: 'checkbox', role: 'switch', className: 'lsw-switch', checked: settings.autoEffort,
+            'aria-checked': settings.autoEffort, 'aria-label': t('autoEffort'), disabled: !canToggleEffort(view, settings),
+            onChange: e => edit({ autoEffort: e.target.checked }) }))),
       box('lsw-split', box('lsw-tree', node({ id: 'lead' })), !current ? card(title('Leader'),
         box('lsw-note', routeLabel(leader) || t('unknown')), small(t('leadHint')), small(t('leadDuty'))) : card(
-        row(title(current.id), free && pinned(current) && badge(t('pinned')), small(routeLabel(custom || leader) || t('unknown'))),
+        row(title(current.id), free && pinned(current) && badge(t('pinned')), !modern && small(routeLabel(current.route || leader) || t('unknown'))),
         grid(field(t('role'), select(current.role, ['staff','captain'].map(role => [role, t(role)]), role => change({ role, parent: 'lead' }), locked)),
           field(t('parent'), select(current.parent, [['lead','Leader'], ...captains.filter(m => m.id !== active).map(m => [m.id, m.id])], parent => change({ parent }), locked || current.role === 'captain'))),
-        field(t('route'), select(custom ? String(index) : '', routeOptions, chooseRoute, locked)),
-        custom && (efforts.length > 0 || custom.reasoningEffort) && field(t('effort'), select(custom.reasoningEffort || '', [
-          ['', t('modelDefault')], ...Array.from(new Set([...efforts, custom.reasoningEffort].filter(Boolean))).map(e => [e,e]),
-        ], value => change({ route: { provider: custom.provider, model: custom.model, ...(value ? { reasoningEffort: value } : {}) } }), locked)),
+        h(RouteEditor, { view, settings, current, followSeats, change, edit, t }),
         field(t('duty'), area(current.duty, t(current.role === 'captain' ? 'captainDuty' : 'dutyHint'), duty => change({ duty }), locked)),
         current.role === 'captain' && !locked && small(t('captainHint')),
         !locked && row(button(t('remove'), remove, members.length <= 1, 'lsw-plain lsw-danger')))));
+    }
+
+    function RouteEditor({ view, settings, current, followSeats, change, edit, t }) {
+      const { modern, seat, routes, index, efforts, disabled, fixed, changed, eligibility, canFollow, next, followLabel, followAction } =
+        routeControls(view, settings, current, followSeats);
+      const custom = current.route;
+      const label = route => routeLabel(route) || t('unknown');
+      const auto = !custom && !fixed && settings.autoEffort && seat?.autoEffort;
+      const mode = fixed ? followLabel : auto ? 'automaticRoute' : 'leaderRoute';
+      const source = seat?.routeSource === 'manual' ? 'manualRoute' : seat?.followLocked ? followLabel
+        : seat?.routeSource === 'auto' ? 'automaticRoute' : 'leaderRoute';
+      const routeOptions = [['', t(modern ? 'leaderRoute' : 'inherit')], ...routes.map((r, i) => [String(i), routeLabel(r)])];
+      if (custom && index < 0) routeOptions.push(['-1', `${t('unavailable')} · ${routeLabel(custom)}`]);
+      const chooseRoute = value => {
+        if (disabled) return;
+        if (value === '' && canToggleEffort(view)) return edit({}, 'follow', current.id);
+        change({ route: selectModel(routes, value, custom) });
+      };
+      const effort = custom?.reasoningEffort || '';
+      const options = [['', custom ? t('modelDefault') : t(mode)], ...efforts.map(e => [e,e])];
+      if (effort && !efforts.includes(effort)) options.push([effort, `${t('unavailable')} · ${effort}`]);
+      const chooseEffort = value => {
+        if (disabled || index < 0 || (!custom && !value)) return;
+        change({ route: withEffort(routes[index], value) });
+      };
+      return stack(
+        modern && seat && box('lsw-readout lsw-callout',
+          small(`${t('savedRoute')}: ${t(source)}${seat.configuredRoute ? ` · ${label(seat.configuredRoute)}` : seat.autoEffort ? ` · ${seat.autoEffort}` : ''}`),
+          seat.activeRoute && small(`${t('inFlight')}: ${label(seat.activeRoute)}`),
+          !view.uncertain && small(`${t(seat.pendingRoute ? 'pendingRoute' : 'nextRoute')}: ${label(next)}`)),
+        modern && row(changed && badge(t('draftRoute')), small(t(custom ? 'manualRoute' : mode)),
+          small(t(eligibility))),
+        !routes.length && box('lsw-warn', t('noRoutes')),
+        field(t('route'), select(custom ? String(index) : '', routeOptions, chooseRoute, disabled)),
+        (custom || modern) && (efforts.length || effort ? field(t('effort'), select(effort, options, chooseEffort, disabled || index < 0))
+          : index >= 0 && small(t('noEfforts'))),
+        modern && !custom && !disabled && efforts.length > 0 && small(t('pinEffort')),
+        modern && custom && effort && small(t('pinnedEffort')),
+        (canFollow || fixed) && small(t('followHint')),
+        canFollow && row(button(t(followAction), () => edit({}, 'follow', current.id))));
     }
 
     function Rules({ view, settings: s, edit, t }) {
@@ -485,6 +638,7 @@ window.__ModuleLoader__.load({
       const currentIds = new Set(tasks.map(task => task.id));
       const endpoint = seat => seat === 'lead' ? 'Leader' : seat || t('removed');
       return stack(
+        showRouteHint(view) && small(t('editRoutes')),
         live && !viewOnly(view) && h(Groups, { view, t, send }),
         consults.length > 0 && card(title(t('consults')), consults.map(item => h('div', { key: item.seat, className: 'lsw-entry lsw-readout' },
           row(h('strong', null, item.seat), badge(t(item.state))), box('lsw-note', item.question)))),
@@ -584,13 +738,14 @@ window.__ModuleLoader__.load({
       const canStart = !readOnly && (phase === 'align' || phase === 'standby');
       const recovery = phase === 'recovery' && !view.locked;
       const cleanup = recovery && inactive(view.recoveryTarget);
-      const dirty = !!draft && JSON.stringify(settings) !== JSON.stringify(view.settings);
+      const { dirty, followSeats, payload, revoke, grantOffline } = savePlan(view, draft, settings);
+      const [temp, tempHint] = view ? tempCopy(view) : [];
       const warning = open && !readOnly && settings && !live && startWarning(settings.members, t);
       const invalidRules = !readOnly && settings && (!Number.isInteger(settings.rounds) || settings.rounds < 1 || settings.rounds > 256 ||
         (settings.mode === 'checkpoint' && !settings.checkpoint.trim()));
       const beyond = !readOnly && settings && exceeds(settings, view.limit);
       const invalid = invalidRules || beyond || conflict;
-      const budgetOnly = enabled && !readOnly && dirty && settings.formation === 'free' && settings.ceiling !== view.settings.ceiling &&
+      const budgetOnly = enabled && !readOnly && dirty && !followSeats.length && settings.formation === 'free' && settings.ceiling !== view.settings.ceiling &&
         JSON.stringify(settings) === JSON.stringify(project(begin({ ...view.settings, ceiling: settings.ceiling })));
       const edit = (patch, op, id) => {
         setFeedback('');
@@ -605,6 +760,7 @@ window.__ModuleLoader__.load({
       const close = () => { setOpen(false); confirm(''); };
       const send = async (action, extra = {}) => {
         if (editor.read().busy || !allowed(view, action)) return false;
+        const revoking = action === 'save' && revoke;
         setBusy(true); setFeedback(''); setError(''); confirm('');
         try {
           const payload = action === 'status' ? { action } : { action, rev: view.rev, ...extra };
@@ -614,23 +770,26 @@ window.__ModuleLoader__.load({
           if (result?.kind === 'error') throw new Error(result.text);
           if (!result?.text) throw new Error(t('problem'));
           const next = parseView(result.text, t);
+          const remaining = revoking && afterRevocation(view, next, draft, t);
           setView(next);
           const reset = resetRequired(view, next);
           if (reset) {
             discard(); setGoal(''); pick(next.settings.members[0]?.id || 'lead');
             if (action === 'status' && (dirty || goal)) setFeedback('reset');
-          } else if (['save','off','budget'].includes(action)) discard();
-          else if (draft && JSON.stringify(view.settings) !== JSON.stringify(next.settings)) {
+          } else if (revoking) setDraft(remaining);
+          else if (['save','off','budget'].includes(action)) discard();
+          else if (draft && savedChanged(view, next)) {
             if (dirty) setConflict(true);
             else discard();
           }
-          const message = receipt(action, extra.scope);
+          const message = revoking ? 'revoked' : receipt(action, extra.scope);
           if (message) setFeedback(message);
           if (!view || reset || !tabsFor(next).includes(tab)) setTab(initialTab(next));
           else if (action === 'status' && open) setFeedback('refreshed');
           return true;
         } catch (cause) {
-          setError(cause?.message || String(cause));
+          const detail = cause?.message || String(cause);
+          setError(revoking && detail !== t('revokeError') ? `${t('revokeError')} ${detail}` : detail);
           return false;
         } finally {
           setBusy(false);
@@ -656,7 +815,7 @@ window.__ModuleLoader__.load({
       const main = open && view && stack(
         !view.locked && h(Metrics, { view, settings, dirty, t }),
         phaseHint && h('div', { className: readOnly ? 'lsw-callout lsw-warn' : 'lsw-small' }, t(phaseHint)),
-        view.baseBudget != null && box('lsw-warn', `${t('temp')}: ${view.baseBudget}`),
+        view.baseBudget != null && box('lsw-warn', `${t(temp)}: ${view.baseBudget}`, hasRouting(view) && box('lsw-small', t(tempHint))),
         settings.after === 'disband' && !readOnly && box('lsw-warn', t('once')),
         view.note && (readOnly || live || tab === 'progress' || phase === 'standby') && box('lsw-note lsw-small', view.note),
         (view.halted || recovery || phase === 'releasing' || phase === 'standby') && small(t('processes')),
@@ -669,7 +828,7 @@ window.__ModuleLoader__.load({
           row(title(`${t('request')} +${view.request.count}`), box('lsw-grow'),
             button(t('reject'), () => send('reject'), dirty), button(t('approve'), () => send('approve'), dirty, 'lsw-primary')),
           box('lsw-note', view.request.reason)),
-        tab === 'crew' && !view.locked && h(Crew, { ...shared, selected, pick }),
+        tab === 'crew' && !view.locked && h(Crew, { ...shared, selected, pick, followSeats }),
         tab === 'rules' && !readOnly && h(Rules, shared),
         tab === 'library' && !readOnly && h(Library, { ...shared, send, invalid, load: s => { edit(s, 'replace'); setTab('crew'); pick(s.members[0]?.id); } }),
         tab === 'progress' && !view.locked && h(Progress, { ...shared, send }),
@@ -689,6 +848,8 @@ window.__ModuleLoader__.load({
             busy && row(small(t('loading')), h('progress', { 'aria-label': t('loading') })),
             error && h('div', { role: 'alert', className: 'lsw-danger' }, `${error} · ${t('stale')}`),
             conflict && h('div', { role: 'alert', className: 'lsw-warn' }, t('changed')),
+            revoke && !conflict && small(t('revokeHint')),
+            grantOffline && small(t('offlineGrant')),
             invalidRules && h('div', { role: 'alert', className: 'lsw-warn' }, t('fixRules')),
             beyond && h('div', { role: 'alert', className: 'lsw-warn' }, `${t('overLimit')}: ${view.limit}`),
             !confirming && warning && h('div', { role: 'status', className: 'lsw-warn' }, warning),
@@ -705,9 +866,9 @@ window.__ModuleLoader__.load({
               box('lsw-grow'), feedback && h('span', { role: 'status', className: 'lsw-success' }, t(feedback)),
               dirty && h('span', { role: 'status', className: 'lsw-warn' }, t('dirty')),
               (dirty || conflict || review?.affected.length > 0) && button(t('discard'), discard, busy, 'lsw-plain'),
-              budgetOnly && view.baseBudget == null && button(t('tempSave'), () => send('budget', { budget: settings.ceiling, temporary: true }), blocked || invalid, '', { title: t('tempHint') }),
+              budgetOnly && view.baseBudget == null && button(t('tempSave'), () => send('budget', { budget: settings.ceiling, temporary: true }), blocked || invalid, '', { title: t(tempHint) }),
               view.baseBudget != null && !dirty && !readOnly && settings.formation === 'free' && button(t('retainBudget'), () => send('budget', { budget: settings.ceiling, temporary: false }), blocked || invalid),
-              dirty && !readOnly && button(t('save'), () => send('save', { settings }), blocked || invalid, 'lsw-primary'),
+              dirty && !readOnly && button(t(revoke ? 'revokeOnly' : 'save'), () => send('save', payload), blocked || (revoke ? conflict : invalid || grantOffline), 'lsw-primary'),
               !readOnly && !dirty && inactive(phase) && button(t('activate'), () => send('on'), blocked || invalid, 'lsw-primary'),
               showStart && tab !== 'crew' && button(t('toGoal'), () => setTab('crew'), blocked),
               showStart && tab === 'crew' && button(t(phase === 'standby' ? 'next' : 'start'), () => send('start', { goal: goal.trim() }), blocked || invalid || !!warning, 'lsw-primary'),

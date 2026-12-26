@@ -140,6 +140,7 @@ export function preset(n = 3) {
     after: 'standby',
     ask: false,
     auto: false,
+    autoEffort: false,
     ceiling: members.length,
     mode: 'continuous',
     checkpoint: '',
@@ -191,6 +192,7 @@ export function normalize(settings, limit = MAX_LIMIT) {
     after: checkEnum(get('after', 'standby'), ['standby', 'disband'], '交付方式 after'),
     ask: checkBoolean(get('ask'), '申请扩编 ask'),
     auto: checkBoolean(get('auto'), '自动扩编 auto'),
+    autoEffort: checkBoolean(get('autoEffort', false), '自主调档 autoEffort'),
     ceiling: checkBounds(get('ceiling'), members.length, cap, '席位上限 ceiling'),
     mode: checkEnum(get('mode'), MODES, '推进模式 mode'),
     checkpoint: checkText(get('checkpoint'), '检查点 checkpoint'),
@@ -231,17 +233,12 @@ function followEdit(previous, next) {
  */
 export function portable(settings) {
   const clean = normalize(settings);
-  return { ...clean, ask: false, auto: false,
+  return { ...clean, ask: false, auto: false, autoEffort: false,
     ceiling: clean.formation === 'free' ? clean.ceiling : clean.members.length };
 }
 
-function sameMember(left, right) {
-  if (left.id !== right.id || left.role !== right.role || left.parent !== right.parent ||
-      left.duty !== right.duty) return false;
-  if (left.route === null || right.route === null) return left.route === right.route;
-  return left.route.provider === right.route.provider &&
-    left.route.model === right.route.model &&
-    left.route.reasoningEffort === right.route.reasoningEffort;
+function samePosition(left, right) {
+  return ROSTER_FIELDS.every(key => left[key] === right[key]);
 }
 
 /**
@@ -277,7 +274,8 @@ export function regroup(settings, roster, locked, limit = MAX_LIMIT) {
   const retained = new Map(next.members.map(m => [m.id, m]));
   for (const old of base.members) {
     const replacement = retained.get(old.id);
-    if (replacement && sameMember(old, replacement)) continue;
+    // The roster never supplies a route; above we copied every retained one.
+    if (replacement && samePosition(old, replacement)) continue;
     if (locked.has(old.id)) invalid(`席位 ${old.id} 忙碌或尚未交接，不能改动或移除`);
     if (old.duty || old.route) invalid(`席位 ${old.id} 已指定职责或模型，不能改动或移除`);
   }
@@ -287,21 +285,22 @@ export function regroup(settings, roster, locked, limit = MAX_LIMIT) {
 
 /**
  * Validate an in-flight edit: only operational controls may change and only
- * direct staff may be appended. Existing members and their order are frozen.
+ * direct staff may be appended. Existing roles, duties and order are frozen.
+ * User route edits are checked against the live catalog by the controller.
  */
 export function liveEdit(before, after, limit = MAX_LIMIT) {
   const previous = normalize(before, limit);
   const next = normalize(after, limit);
   for (const key of FIXED_DURING_RUN) {
     if (previous[key] !== next[key]) {
-      invalid(`执行中不能修改 ${key}，仅允许修改 ask、auto、ceiling、parallel、matchParallel、after、report 或增加直属 staff`);
+      invalid(`执行中不能修改 ${key}，仅允许修改路由、autoEffort、ask、auto、ceiling、parallel、matchParallel、after、report 或增加直属 staff`);
     }
   }
   if (next.members.length < previous.members.length) {
     invalid('执行中不能移除成员');
   }
   for (let index = 0; index < previous.members.length; index += 1) {
-    if (!sameMember(previous.members[index], next.members[index])) {
+    if (!samePosition(previous.members[index], next.members[index])) {
       invalid(`执行中不能修改已有成员 ${previous.members[index].id} 的内容或顺序`);
     }
   }

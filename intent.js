@@ -1,3 +1,5 @@
+import {routeCommand} from './routing.js';
+
 // DSH 0.3.0-rc.2: 'user-rpc' is the MessageSourceMap key, not the runtime kind.
 // Owner RPCs have no principal. An ordinary agent.followup({role:'user', ...})
 // is NOT a user command. Never concatenate context, quotes or attachment blocks.
@@ -81,6 +83,7 @@ const ambiguous = /不|别|若|如果|再|然后|等到|请问|举例|例子|转
 
 export function interpret(text, phase, previous = '') {
   if (!nonempty(text) || text.length > 500 || !['off', 'done', 'align', 'standby', 'running', 'paused', 'recovery'].includes(phase)) return [];
+  if (['align','standby','running','paused'].includes(phase) && routeCommand(text)) return [{action:'route',text}];
   // DSH serialises selection quotes as Markdown blockquotes, with no metadata.
   if (/[^\p{L}\d 　_+，,！!。；;：:\-]|\d[ 　]+\d/u.test(text)) return [];
   const line = text.trim().replace(/[。！!]+$/, '').replace(/吧$/, '');

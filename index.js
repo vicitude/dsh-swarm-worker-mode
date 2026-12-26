@@ -73,6 +73,9 @@ async function models(ctx,root,signal) {
   const results = await Promise.all(allowed.map(async ({provider,model})=>{
     try {
       const info = await ctx.llm.resolveModelInfo(provider,model,signal);
+      // Never accept adapter metadata for a different id. Catalog membership
+      // itself is advisory in DSH (local adapters may have no listing).
+      if ((info.provider!==undefined && info.provider!==provider) || (info.id!==undefined && info.id!==model)) return null;
       return {provider,model,efforts:info.reasoning?.efforts.map(e=>e.id) ?? []};
     } catch { return null; }
   }));
@@ -209,7 +212,13 @@ export function apply(ctx) {
       if(!member.captain){
         const unregister=agent.ctx.tools.register(progressTool(async(args,exec)=>{
           if(exec.agent!==agent || ctx.subagents.rootOf(agent)!==state.root) throw new Error('仅本轮执行员可自报');
-          return state.serial(()=>state.progress(member,agent,args.text));
+          // A warm continuable child can serve another card without another
+          // agent/created event. Resolve the current reservation inside the queue.
+          return state.serial(()=>{
+            const current=state.members.get(member.id);
+            if (!current || current.child!==agent.id) throw new Error('本次任务已失效');
+            return state.progress(current,agent,args.text);
+          });
         }));
         return ()=>{unregister();memberBindings.delete(agent);};
       }

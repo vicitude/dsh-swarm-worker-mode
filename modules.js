@@ -1,4 +1,4 @@
-import {overlap,routeFor} from './policy.js';
+import {overlap} from './policy.js';
 export {checkFormation} from './policy.js';
 
 function check(ok, why) { if (!ok) throw new Error(why); }
@@ -356,7 +356,7 @@ export class Modules {
     const planned=batch.map(item=>{
       const slot=s.settings.members.find(m=>m.id===item.seat);
       check(item.w ? this.staff(item.mod,item.seat) : slot?.role==='captain','席位归属发生变化，请重新核对');
-      try { return {...item,slot,route:routeFor(slot,s.root.model.current(),routes),automatic:true}; }
+      try { return {...item,slot,route:s.resolveRoute(slot,routes),automatic:true}; }
       catch (e) {
         if (!item.request) throw e;
         return {...item,error:errorText(e)};
