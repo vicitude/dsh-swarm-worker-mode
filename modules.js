@@ -60,6 +60,7 @@ export class Modules {
     return [...this.modules.values()].every(mod=>mod.stage==='accepted' && this.readyToAccept(mod));
   }
   validateTarget(seat,mod,dispatch) {
+    check(!mod||!this.children(mod).some(w=>this.state.recovery.frozen.has(w.id)||this.state.retries.has(w.id)),'组内原卡尚在恢复或隔离');
     check(!mod || mod.seat===seat,'模块必须交回原组长');
     if (!dispatch) return;
     check(!this.state.held.has(seat) && (!mod || !this.state.isHeld(mod.id)),'本组或上游已暂停派工');
@@ -292,8 +293,8 @@ export class Modules {
     if (!dispatching(s) || !this.pending || !s.team || signal.aborted) return;
     const all=s.host.teams.listTasks(s.root), cap=s.host.capacity(), busy=s.busy;
     let free = Math.min(s.settings.parallel-busy.length,cap.limit-Math.max(cap.running,busy.length));
-    const occupied=new Set(busy.map(m=>m.id));
-    const writing=[...busy.map(m=>m.paths),...all.filter(t=>t.status==='in_progress').map(t=>t.writeScopes)];
+    const occupied=new Set([...busy.map(m=>m.id),...[...s.retries.values()].map(j=>j.seat)]);
+    const writing=[...s.recovery.scopes(),...s.recovery.reserved(),...busy.map(m=>m.paths),...all.filter(t=>t.status==='in_progress').map(t=>t.writeScopes)];
     const batch=[];
     // Reserve queued questions FIFO before refilling execution slots. Keep the
     // captain's review pending even if the last worker exits during the consult.
@@ -324,13 +325,16 @@ export class Modules {
         for (const w of ready) {
           if (free<=0 || occupied.has(w.seat)) continue;
           const card=this.card(w.id);
+          if(s.recovery.scopes().some(paths=>overlap(paths,card.writeScopes))){
+            this.block(mod.id,`${w.id} 等待隔离写入范围解除`);break;
+          }
           if (writing.some(paths=>overlap(paths,card.writeScopes))) { waitingWrites=true; continue; }
           batch.push({card,mod,w,seat:w.seat,supplement:w.extra});
           occupied.add(w.seat);
           writing.push(card.writeScopes);
           free--;
         }
-        if (ready.length || this.running(mod) || this.consults.has(mod.seat) || queue.some(w=>s.isHeld(w.id))) continue;
+        if (ready.length || this.running(mod) || this.consults.has(mod.seat) || queue.some(w=>s.isHeld(w.id))||this.children(mod).some(w=>s.retries.has(w.id))) continue;
         // Failed dependencies need a new decision, not a busy loop.
         mod.stage='review';
       }
@@ -346,8 +350,10 @@ export class Modules {
       free--;
     }
     if (!batch.length) {
-      this.waitingCapacity=free<=0 && this.pending;
-      if (!busy.length && waitingWrites && !s.held.size) s.pause('组内派工等待外部写入范围，请核实后继续。');
+      this.waitingCapacity=free<=0 && [...this.modules.values()].some(m=>active(m)&&!this.held(m));
+      if (!busy.length && !s.retries.size && waitingWrites) for(const mod of this.modules.values()){
+        if(mod.stage==='waiting'&&!this.held(mod)&&this.children(mod).some(w=>w.stage==='queued'&&writing.some(paths=>overlap(paths,this.card(w.id).writeScopes))))this.block(mod.id,'组内派工等待外部写入范围，请核实后继续。');
+      }
       return;
     }
     s.host.preflight();
@@ -358,7 +364,6 @@ export class Modules {
       check(item.w ? this.staff(item.mod,item.seat) : slot?.role==='captain','席位归属发生变化，请重新核对');
       try { return {...item,slot,route:s.resolveRoute(slot,routes),automatic:true}; }
       catch (e) {
-        if (!item.request) throw e;
         return {...item,error:errorText(e)};
       }
     });

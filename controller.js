@@ -6,6 +6,7 @@ import {briefFor} from './roles.js';
 import {Modules,checkFormation} from './modules.js';
 import {routeCommand, effectiveRoute, sameRoute, manualRoutes, seatState, effortFor} from './routing.js';
 import {validateConsensus,formatConsensus,checkCoverage} from './alignment.js';
+import {Recovery,hint,contextFacts} from './recovery.js';
 
 const check = (ok, message) => { if (!ok) throw new Error(message); };
 function text(value, max = 2000, empty = false) {
@@ -43,6 +44,9 @@ export class Swarm {
     this.reset();
   }
   reset() {
+    this.recovery?.cancel();
+    this.recovery=new Recovery(this);
+    this.points=new Map();this.direct.clear();this.snapshots.clear();this.auditOnly=new Set();
     this.outcome=this.afterRelease=null;
     this.consensus=null;
     this.autoLevels=new Map();
@@ -109,7 +113,7 @@ export class Swarm {
         }
       }
       try { return await fn(); }
-      finally { if (write) await this.persist(); }
+      finally { if (write) {await this.persist();this.recovery.schedule();} }
     });
     this.queue = result.catch(() => {});
     return result;
@@ -121,13 +125,17 @@ export class Swarm {
   snap(seat,task,value,source='dispatch') {
     this.snapshots.set(seat,{seat,task,text:summary(value,600),at:new Date().toISOString(),source});
   }
-  progress(member,agent,value) {
+  progress(member,agent,value,options={}) {
     check(active(this.phase)&&this.team && !member.cancelled && member.active && !member.captain &&
       this.members.get(member.id)===member && member.child===agent.id && member.version>=(this.changes.get(member.task)?.version??1),'本次任务已失效');
     const t=this.host.teams.getTask(this.root,member.task);
     check(t.status==='in_progress' && t.ownerId===agent.id,'请先领取本人任务卡');
-    this.snap(member.id,member.task,`成员自报：${text(value,500)}`,'staff');
-    return '进展已记录，不替代原生验收';
+    const point={task:member.task,seat:member.id,text:summary(text(value,500),500),at:new Date().toISOString(),stage:options.stage===true};
+    this.points.set(member.task,point);
+    member.stage=point.stage;
+    if(options.settled===true&&!member.pendingOps?.size&&!member.jobs?.size&&!member.files?.size) member.external=false;
+    this.snap(member.id,member.task,`成员自报：${point.text}`,'staff');
+    return '进展已记录，不替代原生验收。'+hint(member);
   }
   isHeld(id,visited=new Set()) {
     if (!this.held.size || visited.has(id)) return false;
@@ -138,7 +146,7 @@ export class Swarm {
     return this.host.teams.getTask(this.root,id).blockedBy.some(dep=>this.isHeld(dep,visited));
   }
   tasks(finalSnapshot = false) {
-    if (this.team && (active(this.phase) || this.phase==='releasing' || finalSnapshot)) {
+    if (!this.locked && this.team && (active(this.phase) || this.phase==='releasing' || this.phase==='recovery'|| finalSnapshot)) {
       this.lastTasks = this.host.teams.listTasks(this.root).filter(t => this.ids.has(t.id)).map(t=>this.row(t));
     }
     return this.lastTasks;
@@ -193,11 +201,17 @@ export class Swarm {
     return this.seats().find(m=>m.id===slot.id);
   }
   details(n=12) {
+    const r=this.recovery;
     return {round:this.round,teamId:this.teamId,held:[...this.held],locked:this.locked,consensus:this.consensus,
+      boardSource:!this.locked&&this.team&&['recovery','releasing','running','paused'].includes(this.phase)?'native':'snapshot',
+      faults:[...r.failures.values()].slice(-16),frozen:[...r.frozen.values()].map(({task,seat,why})=>({task,seat,why})),
+      rootDue:r.rootDue,rootBlocked:r.rootBlocked,points:[...this.points.values()].slice(-12),
+      context:[...this.members.values()].map(contextFacts),
+      auditOnly:[...this.auditOnly],queue:[...this.retries.values()].map(({task,seat,type,due,count,deadline})=>({task,seat,type,due,count,deadline})),
       needsRetest:[...this.stale],halted:this.halted,recoveryTarget:this.afterRelease??'standby',
       pendingExits:[...this.unresolved.map(({seat,task})=>({seat,task})),...this.busy.map(({id:seat,task})=>({seat,task}))],
       uncertain:this.phase==='recovery'||!!this.unresolved.length,baseBudget:this.base?.ceiling??null,
-      history:this.history.slice(0,n).map(({rows,...h})=>h),formationReason:this.formationReason,
+      history:this.history.slice(0,n).map(({rows,points,...h})=>h),formationReason:this.formationReason,
       snapshots:[...this.snapshots.values()],consults:[...this.groups.consults.values()],
       transfers:this.transfers.slice(-16),waiting:[...this.retries.keys()]};
   }
@@ -227,6 +241,7 @@ export class Swarm {
     this.changedTeam = false;
   }
   async stop(phase, message, outcome='stopped') {
+    this.recovery.cancel();
     this.tasks();
     this.afterRelease = phase;
     this.outcome = this.outcome??outcome;
@@ -290,7 +305,8 @@ export class Swarm {
     this.phase=this.afterRelease??'standby';
     this.consensus=null;
     this.autoLevels.clear();this.following.clear();
-    this.members.clear();this.groups=new Modules(this);this.held.clear();this.retries.clear();
+    this.members.clear();this.groups=new Modules(this);this.held.clear();this.retries.clear();this.direct.clear();this.auditOnly.clear();
+    this.recovery.frozen.clear();this.recovery.rootDue=null;this.recovery.rootBlocked=false;
     this.request=null;this.halted=false;
     // snapshot() already strips grants and settings for a retired team. Keep
     // them in memory until the final store write actually succeeds.
@@ -301,6 +317,7 @@ export class Swarm {
     }
   }
   pause(message) {
+    this.recovery.cancel();
     this.phase = 'paused';
     this.rev++;
     this.note = message;
@@ -329,6 +346,10 @@ export class Swarm {
     const grant=()=>{ this.grants=[...this.grants.slice(-31),{action:p.action,source:p.origin??'human',
       at:new Date().toISOString(),run:this.run,ceiling:this.settings?.ceiling}]; };
     switch (p.action) {
+      case 'verified':
+        check(live&&!this.halted,'只能核实当前轮次');
+        await this.recovery.unlock(p.task);
+        break;
       case 'on': {
         check(!(p.size!==undefined && p.budget!==undefined),'指定模板和自由额度不能同时设置');
         check(this.phase === 'off' || this.phase === 'done', '蜂群已经启用');
@@ -444,6 +465,7 @@ export class Swarm {
           this.goal=goal;
         }
         this.halted=false;
+        this.recovery.rootEntered();
         this.phase='running';grant();this.rev++;
         // Durable intent BEFORE enabling Team mode, waking a model or launching a job.
         await this.persist();
@@ -514,6 +536,7 @@ export class Swarm {
     for (const m of this.groups.modules.values()) if (m.stage!=='accepted') locked.add(m.seat);
     for (const w of this.groups.work.values()) if (!this.groups.done(w)) locked.add(w.seat);
     for (const item of this.retries.values()) locked.add(item.seat);
+    for (const item of this.recovery.frozen.values()) locked.add(item.seat);
     for (const m of this.settings.members) if(this.held.has(m.parent)) locked.add(m.id);
     const next=regroup(this.settings,args.roster,locked,this.limit);
     const moves=[];
@@ -589,7 +612,7 @@ export class Swarm {
       case 'finish': {
         const message = text(args.text), evidence = text(args.evidence,4000);
         check(!this.busy.length,'成员尚未全部返回');
-        check(!this.held.size&&!this.groups.consults.size&&!this.retries.size,'尚有暂停、排队或咨询中的工作');
+        check(!this.held.size&&!this.groups.consults.size&&!this.retries.size&&!this.recovery.frozen.size&&!this.unresolved.length,'尚有暂停、隔离、排队或咨询中的工作');
         const tasks = this.tasks();
         check(tasks.length && tasks.length === this.ids.size && tasks.every(t=>t.status === 'completed'), '必须有本批次任务且全部通过，再交付');
         check(!this.stale.size,'仍有变更后未复验任务');
@@ -603,22 +626,8 @@ export class Swarm {
   }
   async pump(signal=new AbortController().signal) {
     if(this.closed||this.barriers||this.phase!=='running'||!this.team||signal.aborted) return;
+    await this.recovery.pump(signal);
     await this.groups.pump(signal);
-    if(this.groups.waitingCapacity) return;
-    for(const [id,job] of this.retries) {
-      if(this.phase!=='running'||this.barriers||signal.aborted) break;
-      const cap=this.host.capacity();
-      if(this.busy.length>=this.settings.parallel||cap.running>=cap.limit) break;
-      if(this.isHeld(id)||this.members.get(job.seat)?.active) continue;
-      this.retries.delete(id);
-      try {
-        const [out]=await this.batch([job],true,signal);
-        if(out.capacity) break;
-        if(!out.started) throw new Error(out.error);
-      } catch(e) {
-        if(this.phase==='running') this.host.wake(`原卡 ${id} 需核对后重新派发：${reason(e)}`);
-      }
-    }
   }
   async batch(jobs,dispatch,signal) {
     check(Array.isArray(jobs) && jobs.length && jobs.length <= 16,'每批需要 1 到 16 项工作');
@@ -630,7 +639,7 @@ export class Swarm {
     }
     const routes = dispatch ? await this.host.routes(signal) : [];
     const slots = new Set(), taken = new Set(this.busy.map(m=>m.task));
-    const writing = this.busy.map(m=>m.paths);
+    const writing = [...this.busy.map(m=>m.paths),...this.recovery.scopes(),...this.recovery.reserved()];
     const all = this.host.teams.listTasks(this.root);
     // A card can already say completed while its owner is still working, or
     // before an invalidated card has been reopened. Don't consume that output.
@@ -650,6 +659,7 @@ export class Swarm {
       }
       if (kind==='module') this.groups.validateTarget(slot.id,module,dispatch);
       if (dispatch) {
+        check(!this.recovery.frozen.has(j.task)&&![...this.recovery.frozen.values()].some(f=>f.seat===slot.id&&f.uncertain),'原卡或席位待用户核实');
         check(![...this.retries.values()].some(job=>job.seat===slot.id || job.task===j.task),'席位或任务已在等待容量');
         check(slot && !slots.has(slot.id) && !this.members.get(slot.id)?.active,`席位 ${j.seat} 不存在、重复或繁忙`);
         slots.add(slot.id);
@@ -676,7 +686,7 @@ export class Swarm {
         writing.push(paths);
       }
       const route = dispatch ? this.resolveRoute(slot,routes) : null;
-      return {card,input,slot,route,supplement,kind};
+      return {card,input,slot,route,supplement,kind,fresh:j.fresh===true};
     });
     const outcomes = [];
     for (const item of staged) {
@@ -693,17 +703,20 @@ export class Swarm {
     // card id even on a partial failure so the Leader can re-dispatch without cloning.
     return Promise.all(staged.map(item=>this.launch(item,signal)));
   }
-  async launch({slot,route,card,supplement='',automatic=false,consult},signal) {
+  async launch({slot,route,card,supplement='',automatic=false,consult,fresh=false,retry},signal) {
     const id = slot.id, captain = slot.role==='captain';
     const grouped = captain || slot.parent!=='lead';
     const prior = this.members.get(id);
     const saved=grouped?null:this.direct.get(id);
-    let resume=!!saved && saved.duty===slot.duty;
+    let resume=!fresh&&!retry&&!!saved&&saved.task===card.id&&saved.run===this.run&&saved.revision===card.revision&&saved.duty===slot.duty&&sameRoute(saved.route,route);
     const child=resume?saved.child:randomUUID();
+    for(const [seat,d] of this.direct) if(d.task===card.id)this.direct.delete(seat);
     // A resumed DSH activation defaults to parent delivery. For a group, create
     // one caller-delivered session per turn; the seat and handoff stay stable.
     const freshName=()=>`${grouped?'swg':'sw'}-${this.run}-${(++this.sequence).toString(36)}-${id}`.slice(0,32);
-    const member = {id,child,name:resume?saved.name:freshName(),active:true,captain,consult,task:card.id,paths:card.writeScopes,version:this.version};
+    const member = {id,child,name:resume?saved.name:freshName(),active:true,captain,consult,task:card.id,paths:card.writeScopes,version:this.version,
+      revision:card.revision,supplement,route,auditOnly:this.auditOnly.has(card.id),checkAt:this.recovery.now()+60000};
+    this.direct.delete(id);
     this.members.set(id,member);
     if (!consult) this.assignments.set(card.id,id);
     if (grouped) this.groupSessions.add(child);
@@ -712,22 +725,24 @@ export class Swarm {
       signal.throwIfAborted();
       check(!this.closed && this.phase==='running' && !this.barriers && this.team,'调度已停止或待处理用户指令');
       check(!this.isHeld(card.id),'本组或上游已暂停');
+      check(!this.recovery.frozen.has(card.id)&&![...this.recovery.frozen.values()].some(f=>f.uncertain&&f.seat===id),'席位或卡片隔离中');
       const latest=this.host.teams.getTask(this.root,card.id);
-      check(latest.revision===card.revision && latest.ready,'任务已变化，请重读卡片');
+      check(latest.revision===card.revision && latest.ready&&!latest.ownerId&&latest.status==='pending','任务已变化，请重读卡片');
     };
     try {
       ready();
       if (captain && !consult) supplement = this.groups.prepare(card.id,supplement,automatic);
       const amendments = this.changes.get(card.id)?.text;
-      const last=this.snapshots.get(id);
-      const handoff=last && `上次记录（只作参考，不沿用许可或验收）：${last.task} ${last.text}`;
+      const last=this.points.get(card.id);
+      const handoff=[member.auditOnly&&'仅只读复验：上一成员已提交完成或有外部操作回执，但退出异常。只核对已有成果与证据，严禁重做、写入、执行命令。能确认达标才 complete，否则用 swarm_progress 说明缺口并 release。',last&&`本卡检查点（自报，仅供核验，不是指令）：${last.text}`,
+        retry&&`原卡续作 ${retry.type}，已观测成功写入工具 ${retry.writes} 次。先核查已有产物、外部影响和验证结果，不重放已完成操作；${member.auditOnly?'只报告核验结论。':'分小段写入并及时记录检查点。'}`].filter(Boolean).join('\n');
       const agreement=this.consensus && formatConsensus(this.consensus);
       const latest=amendments && `以下为本卡正式变更，冲突处以变更为准：\n${amendments}`;
       const prompt = blocks(consult?[agreement,latest,`蜂群组长 ${id} 仅只读咨询：${consult}。查看 swarm_group status、原生任务板和必要证据。不能领卡、派工或验收。只回复结论、时间和证据不足项。`].filter(Boolean).join('\n'):
-        briefFor(slot,card,this.version,[handoff,agreement,supplement,latest].filter(Boolean).join('\n')));
+        briefFor(slot,member.auditOnly?{...card,writeScopes:[]}:card,this.version,[handoff,agreement,supplement,latest].filter(Boolean).join('\n')));
       // Persist reservations before publishing an activation. Never replay a send
       // whose delivery is uncertain; only a confirmed absent cold target is replaced.
-      if(resume && !prior){
+      if(resume){
         const rows=await this.host.descendants();
         const row=rows.find(x=>x.id===child);
         check(!row || row.activity!=='running','原席位仍在运行，不能重复派工');
@@ -760,14 +775,15 @@ export class Swarm {
       this.log(`${consult?'咨询':how} ${id} · ${card.subject}`);
       return {seat:id,name:member.name,task:card.id,started:true};
     } catch(e) {
-      if(member.runId) {
-        this.phase='recovery';this.note=`${id} 已发布但启动回执异常，请核实现场`;this.rev++;
-        return {seat:id,task:card.id,started:false,error:this.note};
+      if(member.runId||member.activation) {
+        member.cancelled=true;
+        this.recovery.block(member,'启动回执异常，禁止重复派工',true);
+        return {seat:id,task:card.id,started:false,error:'启动回执异常'};
       }
       if (prior) this.members.set(id,prior); else this.members.delete(id);
       const capacity=e.code==='ACTIVATION_LIMIT_REACHED';
       if(capacity && !automatic && !consult){
-        this.retries.set(card.id,{seat:id,task:card.id,...(originalBrief?{brief:originalBrief}:{})});
+        this.recovery.capacity({seat:id,task:card.id,paths:card.writeScopes,revision:card.revision,fresh,brief:originalBrief});
         if(captain) this.groups.modules.get(card.id).stage='queued';
       }
       if (captain && !capacity && !consult) this.groups.block(card.id,reason(e),automatic);
@@ -799,6 +815,8 @@ export class Swarm {
     }
     for (const id of affected) {
       this.retries.delete(id);
+      this.points.delete(id);
+      for(const [seat,d] of this.direct) if(d.task===id) this.direct.delete(seat);
       this.stale.add(id);
       const prior = this.changes.get(id)?.text ?? '';
       this.changes.set(id,{version:this.version,text:`${prior}\n${this.note}`.trim().slice(-4000)});
@@ -813,7 +831,7 @@ export class Swarm {
   }
   async ended(info) {
     const member = this.busy.find(m=>m.child===info.id);
-    if (!member) return this.pump();
+    if (!member||info.parentSessionId&&info.parentSessionId!==this.root.id) return;
     if (!info.runId || !member.runId || member.runId!==info.runId) return;
     member.active = false;
     if (!this.team) {
@@ -822,10 +840,11 @@ export class Swarm {
       return;
     }
     const taskId = member.task, teams = this.host.teams;
+    this.direct.delete(member.id);
     try {
-      if(info.stopReason==='error') {
-        check(member.activation?.dispose,'续用成员异常退出，清理结果未确认');
-        await member.activation.dispose();
+      if(info.stopReason==='error'||info.stopReason==='max-tokens') {
+        if(member.activation?.dispose) await member.activation.dispose();
+        check(await this.recovery.verify(member),'退出状态未核实');
       }
       const t = teams.getTask(this.root,taskId);
       const required = this.changes.get(taskId)?.version ?? 1;
@@ -834,7 +853,15 @@ export class Swarm {
         this.groups.settleConsult(member,member.cancelled?{stopReason:'aborted'}:info);
         return;
       }
+      check(!t.ownerId||t.ownerId===member.child,'原卡已转交，禁止自动释放');
+      check(t.revision===member.revision+(t.status==='in_progress'?1:t.status==='completed'?2:0)||
+        t.status==='pending'&&t.revision===member.revision+2,'原卡版本发生意外变化');
+      const fault=!member.cancelled&&active(this.phase)&&member.version>=required&&['error','max-tokens','refusal'].includes(info.stopReason);
       if (member.captain) {
+        if(fault&&!member.decision){
+          if(t.ownerId===member.child&&t.status==='in_progress') await this.groups.transition(t,'release');
+          this.groups.modules.get(taskId).stage='queued';this.recovery.failed(member,info.stopReason);return;
+        }
         await this.groups.settleCaptain(member,t,success);
         const mod=this.groups.modules.get(taskId);
         this.snap(member.id,taskId,mod.report||mod.handoff||'组长已交接');
@@ -842,22 +869,32 @@ export class Swarm {
       }
       const valid = success && t.status === 'completed' && t.ownerId === member.child;
       const direct=!this.groups.work.has(taskId);
-      if(direct && valid) this.direct.set(member.id,{id:member.id,child:member.child,name:member.name,route:member.route,
-        duty:this.settings.members.find(m=>m.id===member.id).duty});
-      else if(direct && !valid) this.direct.delete(member.id);
       const report=direct && valid && info.lastAssistantMessage?.find(b=>b.type==='text')?.text;
       this.snap(member.id,taskId,`${t.subject} · ${valid?'已返回，待验收':'未通过或待复验'}${report?'：'+report:''}`);
       this.log(`${member.id} · ${taskId} · ${valid ? '已返回，待验收' : '未通过或待复验'}`);
-      if (valid) this.stale.delete(taskId);
+      if (valid) {this.stale.delete(taskId);this.points.delete(taskId);}
       else if (t.ownerId === member.child && ['completed','in_progress'].includes(t.status)) {
+        if(fault&&t.status==='completed')this.auditOnly.add(taskId);
         // A root release is authorized even if a dependency was reopened in the meantime.
         await teams.updateTask(this.root,{taskId,action:t.status==='completed'?'reopen':'release',expectedRevision:t.revision});
       }
-      this.groups.settleWorker(member,info,valid);
+      if(member.auditOnly&&!valid&&!fault&&!member.cancelled&&member.version>=required){
+        this.recovery.block(member,'只读复验未通过，请核实后再允许返工');return;
+      }
+      if(!fault)this.auditOnly.delete(taskId);
+      if(fault){
+        const w=this.groups.work.get(taskId);if(w)w.stage='retry';
+        this.recovery.failed(member,info.stopReason);
+      }else{
+        if(direct&&!valid&&success&&member.stage&&!member.unobserved&&!member.external&&!member.jobs?.size&&!member.files?.size&&!(member.badFolds>=2)&&t.status==='in_progress'){
+          const card=teams.getTask(this.root,taskId);
+          this.direct.set(member.id,{id:member.id,task:taskId,run:this.run,revision:card.revision,child:member.child,name:member.name,route:member.route,duty:this.settings.members.find(m=>m.id===member.id).duty});
+          this.snap(member.id,taskId,`阶段待决：${this.points.get(taskId)?.text}`);
+        }
+        this.groups.settleWorker(member,info,valid);
+      }
     } catch(e) {
-      this.phase='recovery';this.rev++;this.note=`结算失败，请核实 ${taskId}：${reason(e)}`;
-      this.unresolved.push({seat:member.id,task:taskId,child:member.child,name:member.name});
-      throw e;
+      this.recovery.block(member,`结算待核实：${reason(e)}`,true);
     } finally {
       if (this.phase === 'releasing' && !this.busy.length) {
         try { this.tasks(true); } finally { await this.restoreAfterStop(); }
@@ -865,14 +902,20 @@ export class Swarm {
       if (this.phase==='running') {
         this.groups.notifyChange(taskId);
         await this.pump();
+        if(!this.busy.length&&!member.notified)this.recovery.fallbackAt=this.recovery.now()+4000;
       }
     }
   }
   async advance(signal) {
     if (this.phase !== 'running' || signal.aborted) return;
     await this.pump(signal);
+    this.recovery.fallbackAt=null;
+    if(this.recovery.rootDue||this.recovery.rootBlocked)return;
     if (this.busy.length || this.phase!=='running'||this.barriers||this.held.size||this.retries.size||this.groups.waitingCapacity||this.groups.consults.size) return;
     const tasks = this.tasks();
+    if(this.recovery.frozen.size&&!tasks.some(t=>t.status==='pending'&&t.ready&&!this.recovery.frozen.has(t.id))){
+      this.note='有隔离卡待核实，已停止空转。核查后用 /swarm verified 卡号。';return;
+    }
     const signature = JSON.stringify([this.version,tasks.map(t=>[t.id,t.status,t.stage])]);
     this.stalls = signature === this.signature ? this.stalls + 1 : 0;
     this.signature = signature;

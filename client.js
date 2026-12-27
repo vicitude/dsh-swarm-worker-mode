@@ -58,6 +58,12 @@ window.__ModuleLoader__.load({
       teamId: ['团队', 'Team ID'], approved: ['已批准增员', 'Request approved'], rejected: ['已拒绝增员', 'Request rejected'],
       processes: ['外部进程需单独核实，成员退出不代表命令已停止。', 'Check external processes separately. Exiting agents do not confirm that commands stopped.'],
       exits: ['尚未确认退出', 'Exit not confirmed'], frozen: ['本组或上游暂停', 'Group or dependency held'],
+      incidentTitle: ['本轮异常与恢复', 'Incidents and recovery'], isolatedCard: ['隔离待核实', 'Isolated'], auditCard: ['只读复验', 'Read-only review'],
+      jobDue: ['最早续作', 'Eligible from'], jobEnd: ['截止', 'Deadline'], jobBlocked: ['自动续推已停止', 'Automatic wake stopped'],
+      nativeBoard: ['原生任务板', 'Native board'], savedBoard: ['归档快照', 'Saved snapshot'],
+      ctxTitle: ['席位最近一次执行 · 压缩记录', 'Last activation by seat · compression'], ctxTool: ['已声明工具', 'Tool advertised'], ctxMissing: ['未声明工具', 'Tool not advertised'], ctxUnknown: ['未观测', 'Not observed'],
+      ctxCount: ['成功 / 调用', 'Confirmed / called'], ctxOutput: ['末步输出（上限未知）', 'Last output (limit unknown)'],
+      verifyHint: ['先核实原卡、产物和外部命令。确认可以继续后，单独发送：', 'Verify the card, artifacts and external processes. Only when safe, send:'],
       free: ['自由组队', 'Free team'], fixed: ['指定编队', 'Fixed team'], custom: ['手动', 'Manual'], follow: ['自动匹配', 'Auto-match'], match: ['一键匹配', 'Match now'],
       freeHint: ['Leader 可在额度内增员、分组和调配。指定职责或模型会锁定该岗位。', 'The Leader may grow and reorganize within budget. A custom duty or model locks the position.'],
       sizeHint: ['额度不能低于已编制人数。需缩减时请先减少成员。', 'The budget must cover all seats. Reduce seats first to lower it further.'],
@@ -625,10 +631,13 @@ window.__ModuleLoader__.load({
 
     function Progress({ view, t, send }) {
       const { tasks = [], events = [], goal, snapshots = [], transfers = [], consults = [] } = view;
+      const { queue = [], frozen = [], faults = [], context = [], auditOnly = [] } = view;
       const live = isLive(view.phase);
       const archived = inactive(view.phase) || view.phase === 'standby';
       const retest = new Set(view.needsRetest);
       const states = tasks.map(task => {
+        if (frozen.some(f=>f.task===task.id)) return 'isolatedCard';
+        if (auditOnly.includes(task.id)) return 'auditCard';
         if (retest.has(task.id)) return 'retest';
         if (task.status === 'pending' && (task.held || view.held?.includes(task.group))) return 'frozen';
         if (view.waiting?.includes(task.id)) return 'awaiting';
@@ -640,10 +649,20 @@ window.__ModuleLoader__.load({
       return stack(
         showRouteHint(view) && small(t('editRoutes')),
         live && !viewOnly(view) && h(Groups, { view, t, send }),
+        live && !!(queue.length || frozen.length || faults.length || view.rootDue || view.rootBlocked) && card(title(t('incidentTitle')),
+          view.rootBlocked && box('lsw-warn', `Leader · ${t('jobBlocked')}`),
+          !!view.rootDue && row('Leader', small(t('jobDue')), at(new Date(view.rootDue).toISOString())),
+          frozen.map(f=>h('div',{key:`blocked-${f.task}`,className:'lsw-entry lsw-readout'},
+            row(badge(t('isolatedCard')), f.task, f.seat), box('lsw-note', f.why), small(`${t('verifyHint')} /swarm verified ${f.task}`))),
+          queue.map(j=>h('div',{key:`job-${j.task}`,className:'lsw-entry lsw-readout'},
+            row(j.task, j.seat, badge(j.type), j.count && small(`${j.count} / 2`)),
+            row(small(t('jobDue')),at(new Date(j.due).toISOString()),small(t('jobEnd')),at(new Date(j.deadline).toISOString())))),
+          faults.map(f=>h('div',{key:`fault-${f.task}`,className:'lsw-entry lsw-small'},
+            [f.task, f.target ? `${f.seat} → ${f.target}` : f.seat, f.type, f.status, f.output!=null && `${t('ctxOutput')}: ${f.output}`].filter(Boolean).join(' · ')))),
         consults.length > 0 && card(title(t('consults')), consults.map(item => h('div', { key: item.seat, className: 'lsw-entry lsw-readout' },
           row(h('strong', null, item.seat), badge(t(item.state))), box('lsw-note', item.question)))),
         card(row(title(t(archived ? 'previous' : 'tasks')), small(`${t('complete')} ${complete} / ${tasks.length}`),
-          !archived && small(t(view.team ? 'team' : 'noTeam'))),
+          !archived && small(t(view.team ? 'team' : 'noTeam')), view.boardSource && small(t(view.boardSource==='native'?'nativeBoard':'savedBoard'))),
           goal && box('lsw-note', `${t('goal')}: ${goal}`),
           (tasks.length > 0 || view.phase === 'running') && h('progress', {
             'aria-label': t('tasks'), max: tasks.length || 1, value: tasks.length ? complete : undefined,
@@ -655,6 +674,10 @@ window.__ModuleLoader__.load({
           [...snapshots].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map(item => h('div', { key: item.seat, className: 'lsw-entry lsw-readout' },
             row(h('strong', null, item.seat), small(item.task), !currentIds.has(item.task) && badge(t('handoff')),
               box('lsw-grow'), at(item.at)), box('lsw-note', item.text)))),
+        live && context.length>0 && h('details', {className:'lsw-readout'},h('summary',null,t('ctxTitle')),
+          context.map(c=>h('div',{key:c.seat,className:'lsw-entry lsw-small'},[c.seat,c.task,
+            t(c.available==null?'ctxUnknown':c.available?'ctxTool':'ctxMissing'), `${t('ctxCount')}: ${c.confirmed} / ${c.calls}`,
+            c.output!=null && `${t('ctxOutput')}: ${c.output}`].filter(Boolean).join(' · ')))),
         transfers.length > 0 && card(title(t('transfers')), [...transfers].reverse().map((item, i) => h('div', { key: i, className: 'lsw-entry lsw-readout' },
           row(h('strong', null, item.seat), `${endpoint(item.from)} → ${endpoint(item.to)}`, small(item.task), box('lsw-grow'), at(item.at)),
           item.text && box('lsw-note', item.text), item.why && small(item.why)))),

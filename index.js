@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {Swarm} from './controller.js';
+import {observe} from './recovery.js';
 import {portable} from './policy.js';
 import {leaderGuide,controlTool,groupTool,progressTool} from './roles.js';
 import {archive} from './continuity.js';
@@ -96,6 +97,11 @@ function adapter(ctx, root, store, history) {
     library:()=>store.read(root),
     save:(...args)=>store.write(root,...args),
     wake:text=>root.steer(message(text)),
+    fallback(text){
+      // inject() leaves non-waking notices in the inbox; those must not suppress the final wake.
+      if(ctx.agents.get(root.id)!==root||root.status!=='idle'||root.inbox.nextTurn.length||root.inbox.nextStep.some(m=>m.source?.kind!==name))return false;
+      root.followup(message(text));return true;
+    },
     notice:text=>root.inject(message(text)),
     preflight() {
       const provider = sub.getProvider('spawn');
@@ -130,9 +136,10 @@ function adapter(ctx, root, store, history) {
   };
 }
 
-const usage='on | free 12 | 3 | 5 | 10 | start [目标] | status | pause | halt | resume | stop | off | recover';
+const usage='on | free 12 | 3 | 5 | 10 | start [目标] | status | pause | halt | resume | stop | off | recover | verified task-ID';
 function command(input,rev) {
   const raw = input.trim();
+  if(/^verified\s+\S+$/.test(raw))return {p:{action:'verified',task:raw.split(/\s+/)[1],rev}};
   if (raw.startsWith('ui ')) return {ui:true,p:JSON.parse(raw.slice(3))};
   if (['3','5','10'].includes(raw)) return {p:{action:'on',size:Number(raw),rev}};
   if (/^free\s+[1-9]\d?$/u.test(raw)) return {p:{action:'on',budget:Number(raw.split(/\s+/u)[1]),rev}};
@@ -194,7 +201,8 @@ export function apply(ctx) {
           const tip = state.phase === 'align' ? '聊天对齐后说「直接开工」，或 /swarm start。' : state.phase === 'off' ? '输入 /swarm on 或点击输入区蜂群。' : state.note;
           const counts=state.phase==='recovery'?'释放待核实':`在途 ${state.busy.length}`;
           const budget=state.settings?` · 编制 ${state.settings.members.length}/${state.settings.ceiling} · 并发 ${state.settings.parallel}`:'';
-          return `${phase}${budget} · ${counts} · 卡片完成 ${tasks.filter(t=>t.status==='completed'&&!state.stale.has(t.id)).length}/${tasks.length}\n${tip}`;
+          const extra=[...state.retries.values()].map(j=>`${j.task} ${j.type} 最早 ${new Date(j.due).toISOString()}`).concat([...state.recovery.frozen.values()].map(f=>`${f.task} 隔离：${f.why}`));
+          return [`${phase}${budget} · ${counts} · ${state.details().boardSource==='native'?'原生':'快照'}卡片完成 ${tasks.filter(t=>t.status==='completed'&&!state.stale.has(t.id)).length}/${tasks.length}`,tip,...extra].join('\n');
         });
         return {kind:'success',text:output};
       } catch(e) { return {kind:'error',text:String(e?.message||e).slice(0,500)}; }
@@ -212,13 +220,14 @@ export function apply(ctx) {
       if(!member.captain){
         const unregister=agent.ctx.tools.register(progressTool(async(args,exec)=>{
           if(exec.agent!==agent || ctx.subagents.rootOf(agent)!==state.root) throw new Error('仅本轮执行员可自报');
-          // A warm continuable child can serve another card without another
-          // agent/created event. Resolve the current reservation inside the queue.
-          return state.serial(()=>{
+          // Resolve the current stage reservation inside the queue.
+          const result=await state.serial(()=>{
             const current=state.members.get(member.id);
             if (!current || current.child!==agent.id) throw new Error('本次任务已失效');
-            return state.progress(current,agent,args.text);
+            return state.progress(current,agent,args.text,args);
           });
+          if(args.stage===true)exec.concludeTurn();
+          return result;
         }));
         return ()=>{unregister();memberBindings.delete(agent);};
       }
@@ -250,6 +259,7 @@ export function apply(ctx) {
     if (agent === root) {
       if (state.phase!=='running'||state.barriers) return readOnlyDenial(tool,args);
       if (tool === 'team_task_update') {
+        if(state.retries.has(args?.task_id)||state.recovery.frozen.has(args?.task_id))return '原卡等待恢复或核实，不可修改';
         if (!state.ids.has(args?.task_id) || !['edit','set_dependencies','release','reopen'].includes(args.action)) return '只能协调本轮卡片；由成员领取、完成';
         if (state.groups.has(args.task_id)) return '模块与组内卡由组长管理；正式变更请用 change';
         if (args.action==='set_dependencies' && (!Array.isArray(args.blocked_by) || !args.blocked_by.every(id=>state.ids.has(id) && !state.groups.work.has(id)))) return '只能依赖本轮直属卡或模块';
@@ -261,6 +271,9 @@ export function apply(ctx) {
     if (tool === 'swarm_control') return '成员不能自行调度';
     const member = [...state.members.values()].find(m=>m.child===agent.id);
     if (member?.cancelled || (member && ['releasing','recovery'].includes(state.phase))) return '停止工作，等待核实释放';
+    if (member?.auditOnly && !['team_task_update','swarm_progress'].includes(tool)) {
+      if(tool==='ask_user_question'||readOnlyDenial(tool,args,true))return '本次只读复验，不得执行命令、写入或请求用户操作。';
+    }
     if (member?.consult && ((tool==='swarm_group' && args?.action!=='status')||tool==='team_task_update')) return '咨询只读，不能领卡或调度';
     if (state.groupSessions.has(agent.id) && !member?.active) return '该组内轮次已结束';
     if (member && tool==='ask_user_question') return '只由总 Leader 与用户对齐。组长用 swarm_group block，执行员在回报中说明。';
@@ -276,14 +289,26 @@ export function apply(ctx) {
     }
     if (member?.captain) return readOnlyDenial(tool,args,true);
   }));
-  // The same direct staff session can return for another card. Bind its new
+  // The same direct staff session can return for another stage. Bind its new
   // residency synchronously: the previous end may still be in the serial queue.
   ctx.on('subagent/start',info=>{
     const member = sessions.get(info.parentSessionId)?.busy.find(m=>m.child===info.id);
-    if (member && !member.runId) member.runId=info.runId;
+    if (member && !member.runId) {
+      member.runId=info.runId;
+      const child=ctx.agents.get(info.id);
+      member.unobserved=!child;
+      child?.ctx.on('session/event',(session,event)=>{
+        if(session!==child.session||!member.active||member.runId!==info.runId)return;
+        try {
+          if(event.seq>=session.firstLiveSeq&&session.isOwnSeq(event.seq))observe(member,event);
+        } catch { member.unobserved=true; }
+      });
+    }
   });
   ctx.on('subagent/end',info=>{
     const state = sessions.get(info.parentSessionId);
+    const m=state?.busy.find(x=>x.child===info.id&&x.runId===info.runId);
+    if(m&&m.observedEnd!==info.stopReason)m.unobserved=true;
     if (state && (state.busy.length || state.groups.pending || state.retries.size)) state.serial(()=>state.ended(info)).catch(e=>{
       if (state.phase==='running') state.pause(`成员结算异常，已暂停：${String(e.message).slice(0,200)}`);
       warn(e);
@@ -307,15 +332,16 @@ export function apply(ctx) {
   ctx.on('session/event',(session,event)=>{
     const state=sessions.get(session.id);
     if(state?.root.session!==session || state.closed) return;
+    if(!Number.isSafeInteger(event.seq)||event.seq<session.firstLiveSeq||!session.isOwnSeq(event.seq)) return;
+    if(event.type==='turn/start')state.recovery.rootEntered();
     if(event.type==='turn/end' && event.data.reason.kind!=='completed') {
       state.previous='';
       if(state.phase==='running') {
-        state.pause('DSH 本轮中止或异常退出，自动续推已暂停。');
+        state.recovery.rootFailure(event.data.reason);
         state.serial(()=>{}).catch(warn);
       }
       return;
     }
-    if(!Number.isSafeInteger(event.seq)||event.seq<session.firstLiveSeq||!session.isOwnSeq(event.seq)) return;
     if(event.type==='assistant/message') {
       const content=event.data?.message?.content;
       const text=Array.isArray(content)?content.filter(b=>b.type!=='reasoning'):[];
@@ -327,6 +353,10 @@ export function apply(ctx) {
     }
     if(event.type!=='agent/inbox/spliced') return;
     const input=freshInput(event), inserted=event.data.inserted??[];
+    for(const m of inserted)if(m.source?.kind==='subagent-settled'){
+      const child=state.busy.find(x=>x.child===m.source.senderSessionId);
+      if(child?.runId)child.notified=true;
+    }
     if(!inserted.some(m=>m.source?.kind==='user')) return;
     const previous=state.previous;state.previous='';
     // No permission is transferred via a moved, edited or restored queue entry.
@@ -389,12 +419,14 @@ export function apply(ctx) {
     const state = find(agent);
     if (!state) return;
     sessions.delete(agent.id);
+    state.recovery.cancel();
     state.closed = true;
     state.host.detach();
   });
   ctx.effect(()=>async ()=>{
     for (const dispose of [...memberBindings.values()]) dispose();
     for (const state of sessions.values()) {
+      state.recovery.cancel();
       state.closed = true;
       state.host.detach();
       for (const m of state.busy) if (m.child) {
