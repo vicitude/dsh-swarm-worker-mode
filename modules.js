@@ -178,6 +178,8 @@ export class Modules {
     const staged = jobs.map(j=>{
       const seat = s.settings.members.find(m=>m.id===j.seat);
       check(seat?.role==='staff' && seat.parent===mod.seat && (j.kind===undefined || j.kind==='execute'),'只能给本组执行员派 execute 卡');
+      check(j.necessity===undefined||j.necessity==='required','组内只派必要工作，建议走蜂巢');
+      const plan=s.planner.prepare(j,seat,'execute',false);
       if (j.task!==undefined) {
         const w = this.work.get(j.task);
         check(w?.parent===mod.id && !taken.has(w.id),'只能复派本模块已有子卡，不能跨组或重复');
@@ -190,7 +192,7 @@ export class Modules {
       const deps=j.blockedBy??[];
       check(Array.isArray(deps) && deps.every(id=>this.work.get(id)?.parent===mod.id),'只能依赖本模块已有子卡');
       overlap(j.paths,[]);
-      return {seat:seat.id,input:{subject:text(j.subject,100),description:text(j.brief,4000),blockedBy:deps,writeScopes:j.paths}};
+      return {seat:seat.id,plan,input:{subject:text(j.subject,100),description:text(j.brief,4000),blockedBy:deps,writeScopes:j.paths}};
     });
     // Rework invalidates its downstream, not unrelated successes. The original
     // dependency edges are retained so the pump can sequence the retests.
@@ -215,8 +217,9 @@ export class Modules {
       if (!w) {
         const t = await s.host.teams.createTask(s.root,job.input,signal);
         s.ids.add(t.id);
-        w = {id:t.id,parent:mod.id};
+        w = {id:t.id,parent:mod.id,auto:job.plan.auto};
         this.work.set(t.id,w);
+        s.planner.register(t,job.plan);
         redo.add(t.id);
       }
       Object.assign(w,{seat:job.seat,stage:'blocked',extra:job.extra,report:undefined});
@@ -237,7 +240,7 @@ export class Modules {
     if (held) await this.transition(t,'release');
     if (!live || mod.stage==='blocked') return;
     if (ok && d?.action==='dispatch') {
-      for (const id of d.ids) this.work.get(id).stage='queued';
+      for (const id of d.ids) Object.assign(this.work.get(id),{stage:'queued',revision:this.card(id).revision});
       mod.handoff=d.handoff;
       mod.stage='waiting';
       s.log(`${mod.seat} 已交接，等待组内结果`);
@@ -295,7 +298,7 @@ export class Modules {
     let free = Math.min(s.settings.parallel-busy.length,cap.limit-Math.max(cap.running,busy.length));
     const occupied=new Set([...busy.map(m=>m.id),...[...s.retries.values()].map(j=>j.seat)]);
     const writing=[...s.recovery.scopes(),...s.recovery.reserved(),...busy.map(m=>m.paths),...all.filter(t=>t.status==='in_progress').map(t=>t.writeScopes)];
-    const batch=[];
+    const batch=[],resources=new Set();
     // Reserve queued questions FIFO before refilling execution slots. Keep the
     // captain's review pending even if the last worker exits during the consult.
     for (const request of this.consults.values()) {
@@ -323,18 +326,30 @@ export class Modules {
           return !s.isHeld(w.id) && t.ready && t.blockedBy.every(id=>this.done(this.work.get(id)));
         });
         for (const w of ready) {
-          if (free<=0 || occupied.has(w.seat)) continue;
+          if (free<=0 || (!w.auto&&occupied.has(w.seat))) continue;
           const card=this.card(w.id);
+          if(card.revision!==w.revision||card.status!=='pending'||card.ownerId){this.block(mod.id,`${w.id} 版本或归属已变化，请核实`);break;}
           if(s.recovery.scopes().some(paths=>overlap(paths,card.writeScopes))){
             this.block(mod.id,`${w.id} 等待隔离写入范围解除`);break;
           }
           if (writing.some(paths=>overlap(paths,card.writeScopes))) { waitingWrites=true; continue; }
+          const locks=s.planner.meta(w.id).resources;
+          if(locks.some(r=>resources.has(r)))continue;
+          const candidates=w.auto?s.planner.candidates(card,mod.seat):s.settings.members.filter(m=>m.id===w.seat&&s.planner.available(card,m));
+          const target=candidates.find(m=>m.id===w.seat&&!occupied.has(m.id))??candidates.find(m=>!occupied.has(m.id));
+          if(!target){
+            if(!busy.length&&!batch.length&&!s.retries.size){w.stage='blocked';w.report='当前无符合职责、资源及复核约束的本组席位，请重新分配';}
+            continue;
+          }
+          if(target.id!==w.seat)s.log(`${w.id} 本组分流 ${w.seat} → ${target.id}`);
+          w.seat=target.id;
+          for(const r of locks)resources.add(r);
           batch.push({card,mod,w,seat:w.seat,supplement:w.extra});
           occupied.add(w.seat);
           writing.push(card.writeScopes);
           free--;
         }
-        if (ready.length || this.running(mod) || this.consults.has(mod.seat) || queue.some(w=>s.isHeld(w.id))||this.children(mod).some(w=>s.retries.has(w.id))) continue;
+        if (mod.stage!=='waiting'||ready.some(w=>w.stage==='queued') || this.running(mod) || this.consults.has(mod.seat) || queue.some(w=>s.isHeld(w.id))||this.children(mod).some(w=>s.retries.has(w.id))) continue;
         // Failed dependencies need a new decision, not a busy loop.
         mod.stage='review';
       }

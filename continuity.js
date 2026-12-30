@@ -63,7 +63,7 @@ export function snapshot(s) {
     points:retired?[]:[...s.points.values()],failures:retired?[]:[...s.recovery.failures.values()],
     waiting:retired?[]:[...s.retries.keys()],isolated:retired?[]:[...s.recovery.frozen.keys()],
     rows,stale:[...s.stale],grants:retired?[]:s.grants,transfers:s.transfers,
-    outcome:s.outcome,afterRelease:s.afterRelease};
+    hive:s.hive.dump(),plannerLog:s.plannerLog??s.planner.view(),outcome:s.outcome,afterRelease:s.afterRelease};
 }
 
 export function restore(s,r) {
@@ -89,6 +89,9 @@ export function restore(s,r) {
     formationReason:r.formationReason,goal:r.goal,note:r.note,grants:r.grants,transfers:r.transfers,
     lastTasks:r.rows,phase:r.phase,changedTeam:r.changedTeam,unresolved:r.owners,afterRelease:r.afterRelease,
     outcome:r.outcome,direct,snapshots:snaps,stale:new Set(r.stale),ids:new Set(r.rows.map(row=>row.id))});
+  s.restoreHive(r.hive);
+  // A restored schedule is an audit snapshot, never a grant to resume.
+  if(Array.isArray(r.plannerLog?.items)&&Array.isArray(r.plannerLog?.events))s.plannerLog=r.plannerLog;
   if (!inert.has(s.phase)) {
     for(const point of r.points??[])if(s.ids.has(point.task))s.points.set(point.task,{...point,text:summary(point.text,500)});
     for(const id of [...r.waiting??[],...r.isolated??[]])if(s.ids.has(id))s.stale.add(id);
@@ -101,9 +104,11 @@ export function restore(s,r) {
 
 export function recordRound(s) {
   if (!s.run || s.history.some(h=>h.run===s.run)) return;
-  const {rows,stale,transfers}=snapshot(s);
+  const {rows,stale,transfers,plannerLog}=snapshot(s);
+  const exempt=new Set(plannerLog.items.filter(item=>item.exempt===true).map(item=>item.task));
   const record={teamId:s.teamId,round:s.round,run:s.run,version:s.version,goal:summary(s.goal,2000),
-    note:summary(s.note,6000),outcome:s.outcome??'interrupted',at:new Date().toISOString(),total:rows.length,
-    completed:rows.filter(t=>t.status==='completed'&&!stale.includes(t.id)).length,rows,stale,transfers,points:[...s.points.values()]};
+    note:summary(s.note,6000),outcome:s.outcome??'interrupted',at:new Date().toISOString(),total:rows.filter(t=>!exempt.has(t.id)).length,
+    completed:rows.filter(t=>t.status==='completed'&&!exempt.has(t.id)&&!stale.includes(t.id)).length,rows,stale,transfers,plannerLog,points:[...s.points.values()]};
+  s.plannerLog=plannerLog;
   s.history=[record,...s.history];
 }

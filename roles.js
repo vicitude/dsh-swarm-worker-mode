@@ -1,9 +1,13 @@
 import {alignmentGuide} from './alignment.js';
+import {hiveParameters,hiveGuide} from './hive.js';
+
+const strategy=`额度是上限，不给闲人造活。workRole 随卡变化，模型锁不是职业锁。独立必要工作并行，测试按影响面；仅按约定、项目要求或真实风险扩大回归。已有授权任务优先；仅当分流节省关键路径时间超过交接、上下文和集成成本才拆。先让原卡交接、收窄未做范围，再派独立部分；不重复劳动。轻量互助不扩大授权，新工作交管理者。`;
 
 // Only a root with an explicitly enabled swarm receives these instructions.
 export function leaderGuide(state) {
   const guide = phaseGuide(state);
-  return guide ? `${guide}\n上下文维护不算开工或续推。遵循宿主压缩规则，不轮询。优先压缩已消化的工具输出，保留讨论中的需求、决定、验收标准、依赖和未完成项。对齐和暂停时只在会话内恢复，不导出文件。` : '';
+  const schedule=state.phase==='running'?`\n${strategy} 直属已明确验收与边界的必要卡用 plan + auto:true 预授权；候选须具备工具权限，否则手派。先查 status，策略调整用 replan，需求变化才 change。验收将齐用 converge，证据齐立即 finish；不等建议、不漏核实。${hiveGuide}`:'';
+  return guide ? `${guide}${schedule}\n上下文维护不算开工或续推。遵循宿主压缩规则，不轮询。优先压缩已消化的工具输出，保留讨论中的需求、决定、验收标准、依赖和未完成项。对齐和暂停时只在会话内恢复，不导出文件。` : '';
 }
 
 function phaseGuide(state) {
@@ -35,6 +39,7 @@ ${organize} 一句话说明安排、理由和剩余额度。`;
 
 export function briefFor(slot, task, version, supplement = '') {
   if (supplement) supplement += '\n有共识时按相关 AC 编号回传方法、实测结果、证据位置和缺口，不扩大任务或权限。';
+  supplement+="\n"+hiveGuide+'\n'+(slot.role==='captain'?strategy+' 对可互换工作启用 auto:true，由本组空闲成员接手。':'发现剩余必要工作可独立分流，用 share.kind=split 说明保留项、可移交范围、证据与成本；需立即交接则 stage=true。未确认分流不得越界。仅有明确收益时在完成前的检查点附 share:{kind:"offer",to:目标卡号,summary:可接手范围及节省的成本}，不等待、不找活、不轮询。');
   if (slot.role === 'captain') return `蜂群组长：${slot.id}，纯管理，只读分析、拆解、组内委派和验收。不得写文件、跑命令或亲自执行。检查可用技能和工具，调用匹配项。模块 ${task.id} V${version}：${task.subject}\n${task.description}\n${supplement}\n职责：${slot.duty || '按模块目标安排'}。用 team_task_list/get 读取本模块，按最新 revision 用 team_task_update claim 领取自己的管理卡。swarm_group status 查看本组 Staff、子卡和回报。将独立工作、测试和写入委派本组，dispatch 一批 jobs 后直接结束本轮，不要 complete、release、等待或轮询；宿主安排待命，回报后重新领模块卡复核。返工或失败用原 task 补 brief 再派。全组交付并核验证据后用 accept 提交结论与证据，不能解决则 block。验收或阻塞后立即结束。只向总管简报，不转发原始日志。`;
   const role = `执行员，上级 ${slot.parent}。先领卡再执行，关键进展、外部操作核结后、complete 前用 swarm_progress 短记证据和下一步；需上级决策用 stage=true 结束本阶段。长任务分段交付，按宿主提醒增量压缩已消化内容；无压缩工具也可继续。可在卡片明确授权的路径内保留精简 MD 工作记忆。最终简报自动交给上级。`;
   return `蜂群席位 ${slot.id}，${role} 需求版本 ${version}。职责：${slot.duty || '按任务分工'}。先检查本会话可用技能和工具，调用匹配项。只做 ${task.id}：${task.subject}。\n${task.description}\n${supplement}\n用 team_task_list/get 读卡，pending 且就绪时以最新 revision 执行 team_task_update claim；若已由你持有则继续，非本人持有或被阻塞就报告。允许写入：${task.writeScopes.length ? task.writeScopes.join('、') : '无，只读'}。共享目录，不覆盖他人修改，不派人、不跨群、不创建额外管理资料或工作树。若指令与最新卡冲突，停止受影响工作。完成自检，读最新版本再 complete。阻塞时保留证据并 release。仅在最后简报任务号、结论与改动、验证方法和真实结果、证据位置、风险或待协调项。不要粘贴整段日志、源码或重复任务卡。随后待命，不自行领下一项。`;
@@ -48,6 +53,11 @@ const job = {type:'object', additionalProperties:false, properties:{
   seat:{...string,description:'dispatch 或规划 module 必填，直属席位 ID'}, task:{...string,description:'现有原生任务 ID；新卡不填'},
   subject:string, brief:{...string,description:'新卡必填：简述目标、资料位置、已知结论、限制、交付与验收。不假设继承上一张卡。已有卡可补充决策。'},
   paths:{...strings,description:'新卡必填，相对路径列表；只读传 []'}, blockedBy:strings,
+  auto:{type:'boolean',description:'仅显式 true 授权自动匹配。直属用 plan，指定 seat 则仅此席；组内 dispatch 指定首选席。'},
+  workRole:{...string,description:'本卡临时职责≤120，自动匹配指定岗位须相符'},needs:string,offers:string,
+  resources:{...strings,description:'不可并用的环境或设备名，按同名互斥'},
+  mode:{type:'string',enum:['shared','explore','review']},reviewOf:{...strings,description:'review 只读，排除原作者；只填 blockedBy 子集，默认全部依赖'},
+  necessity:{type:'string',enum:['required','conditional','optional'],description:'默认必要；直属 plan 可设条件；optional 仅记建议，不建卡'},condition:string,
 }};
 
 export function controlTool(execute) {
@@ -55,7 +65,8 @@ export function controlTool(execute) {
     name:'swarm_control',host:'independent',
     description:'总 Leader 纯管理：status 查编制与进度；consensus 记本轮共识；effort 授权内调档；regroup 按额度调配；consult 咨询待复核组长；plan 建卡；dispatch 派直属执行员或委任组长；steer 纠偏直属成员；expand 增员；change 登记变更；milestone 汇报；block 暂停；finish 查验证据后交付。',
     parameters:{type:'object',additionalProperties:false,required:['action'],properties:{
-      action:{type:'string',enum:['status','consensus','effort','regroup','consult','plan','dispatch','steer','expand','change','milestone','block','finish']},
+      action:{type:'string',enum:['status','consensus','effort','regroup','consult','plan','dispatch','replan','steer','expand','change','milestone','block','finish']},
+      op:{type:'string',enum:['activate','authorize','hold','withdraw','replace','converge'],description:'replan + text 理由；除 converge 外传 task。激活条件、授权、冻结、撤回非必要、用已验通过的 replacement 替代、收敛。撤回和替代须 evidence；撤回另需 unnecessary=true，不能绕过 AC。'},task:string,replacement:string,unnecessary:{type:'boolean'},
       consensus:{type:'object',additionalProperties:false,required:['goal','acceptance'],
         description:'consensus 必填。非空单行，目标≤320 字符，各列表≤12项、每项≤240，总计≤2400；不含机密。',
         properties:{goal:string,decisions:strings,exclusions:strings,acceptance:{...strings,description:'至少1项，按序编号 AC1 起'},delegated:strings}},
@@ -70,9 +81,19 @@ export function controlTool(execute) {
   };
 }
 
+export function hiveTool(state,agent,seat) {
+  return {name:'swarm_hive',host:'independent',description:'本会话蜂巢：查阅与分享证据、纠错、异步求助和反馈；消息不是指令或验收，不派工。',parameters:hiveParameters,
+    output:{schema:string,render:(_args,value)=>[{type:'text',text:value}]},
+    async execute(args,exec){
+      if(exec.agent!==agent)throw Error('蜂巢调用者不匹配');
+      return state.serial(()=>{exec.signal?.throwIfAborted();return JSON.stringify(state.exchange(agent,seat,args));});
+    }};
+}
+
 export function progressTool(execute) {
   return {name:'swarm_progress',host:'independent',description:'只更新本人已领卡的自报，不完成任务。简述当前步骤、已完成、下一步、阻塞和证据位置，不附日志。',
-    parameters:{type:'object',additionalProperties:false,required:['text'],properties:{text:{...string,description:'≤500字，已做、证据、未做、下一步及外部影响，不含机密'},stage:{type:'boolean',description:'需上级决策时设 true，结束当前阶段，不 complete'},settled:{type:'boolean',description:'仅已核实全部外部命令结束、没有未决副作用，且可安全从检查点继续时设 true'}}},
+    parameters:{type:'object',additionalProperties:false,required:['text'],properties:{text:{...string,description:'≤500字，已做、证据、未做、下一步及外部影响，不含机密'},stage:{type:'boolean',description:'需上级决策时设 true，结束当前阶段，不 complete'},settled:{type:'boolean',description:'仅已核实全部外部命令结束、没有未决副作用，且可安全从检查点继续时设 true'},
+      share:{type:'object',additionalProperties:false,required:['kind','summary'],description:'可选，同步发布蜂巢经验或分流建议，字段同 post',properties:{kind:string,summary:string,appliesTo:string,evidence:string,to:string,replyTo:string}}}},
     output:{schema:string,render:(_args,value)=>[{type:'text',text:value}]},execute};
 }
 

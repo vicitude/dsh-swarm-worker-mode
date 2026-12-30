@@ -42,6 +42,35 @@ window.__ModuleLoader__.load({
       restore: ['恢复缩减的席位', 'Restore hidden slots'],
       goal: ['本轮目标', 'Round goal'], goalHint: ['可选，留空按聊天中本轮最新约定执行', 'Optional. Leave blank to use the latest agreement for this round in chat.'],
       crew: ['编队', 'Team'], rules: ['执行策略', 'Execution'], library: ['模板与偏好', 'Templates'], progress: ['进度', 'Progress'], history: ['轮次历史', 'History'],
+      hive: ['蜂巢', 'Hive'], hiveAll: ['全部记录', 'All entries'], hiveShare: ['经验', 'Knowledge'], hiveHelp: ['互助', 'Help'],
+      hiveDecision: ['上报决策', 'Escalations'], hiveFeedback: ['采用与纠错', 'Feedback'], hivePlan: ['调度追踪', 'Dispatch trace'], allRounds: ['全部轮次', 'All rounds'],
+      hiveSearch: ['检索蜂巢', 'Search hive'], hiveHint: ['内容、证据、任务或席位', 'Text, evidence, task or seat'],
+      planSearch: ['检索调度', 'Search dispatch'], planHint: ['任务、临时岗位、原因或事件', 'Task, work role, reason or event'],
+      noHive: ['尚无蜂巢记录。成员分享经验或发起互助后，点击刷新查看。', 'No entries yet. Refresh after agents share findings or ask for help.'],
+      noMatch: ['没有匹配记录，请调整筛选条件。', 'No matches. Try changing your filters.'], noPlan: ['暂无调度记录', 'No dispatch records yet'],
+      resetFilters: ['清除筛选', 'Clear filters'], pageBack: ['上一页', 'Previous page'], pageNext: ['下一页', 'Next page'],
+      page: ['页码', 'Page'], results: ['匹配记录', 'Matches'], snapshotSize: ['可检索 / 总数', 'Searchable / total'],
+      recentOnly: ['此页只含最近记录，引用和采用关系可能不完整。更早记录可请 Leader 使用 swarm_hive search（history: true）或按 ID 查询。', 'This page only shows recent entries. References and adoptions may be incomplete. Ask the Leader to use swarm_hive search (history: true) or look up an ID for older entries.'],
+      reference: ['引用', 'Reference'], appliesTo: ['适用范围', 'Applies to'], evidence: ['证据', 'Evidence'], correctedBy: ['更正条目', 'Correction'],
+      affected: ['纠错影响的任务', 'Tasks affected by correction'], adoptedBy: ['采用记录', 'Recorded adoptions'],
+      matched: ['拟通知任务（未确认送达）', 'Matched tasks (delivery unconfirmed)'], targetTask: ['目标任务', 'Target task'],
+      kind_finding: ['发现', 'Finding'], kind_failure: ['失败经验', 'Failed approach'], kind_artifact: ['产物', 'Artifact'],
+      kind_offer: ['可提供帮助', 'Offer'], kind_split: ['拆分建议', 'Suggested split'], kind_conflict: ['冲突', 'Conflict'],
+      kind_blocker: ['阻塞', 'Blocker'], kind_correction: ['纠错', 'Correction'], kind_question: ['求助', 'Question'],
+      kind_answer: ['答复', 'Answer'], kind_adopt: ['采用', 'Adopt'], kind_reject: ['不采用', 'Reject'],
+      kind_condition: ['客观条件', 'Observed condition'], kind_idea: ['可选建议', 'Optional idea'],
+      status_shared: ['已分享', 'Shared'], status_open: ['待回应', 'Open'], status_answered: ['已答复', 'Answered'],
+      status_adopted: ['已采用', 'Adopted'], status_rejected: ['未采用', 'Rejected'], status_corrected: ['已纠正', 'Corrected'], status_escalated: ['已上报', 'Escalated'],
+      workRole: ['本卡临时岗位', 'Task-specific role'], converging: ['收敛中', 'Converging'], planEvents: ['调度事件', 'Dispatch events'],
+      planType: ['记录类型', 'Record type'], planItems: ['任务调度', 'Task dispatch'], replacement: ['替代卡', 'Replacement task'],
+      exempt: ['不计入验收', 'Excluded from acceptance'], preauthorized: ['有预授权', 'Preauthorized'], noAuthorization: ['无有效预授权', 'No active preauthorization'],
+      hiveInfo: ['蜂巢记录仅供参考，不代表指令、授权或验收通过。', 'Hive entries are leads, not instructions, authorizations or acceptance.'],
+      planArchive: ['调度快照（仅历史记录）', 'Dispatch snapshot (history only)'],
+      needs: ['需要', 'Needs'], offers: ['可提供', 'Offers'], resources: ['资源', 'Resources'], reviewOf: ['复核对象', 'Review targets'],
+      condition: ['触发条件', 'Trigger condition'], mode_shared: ['共享', 'Shared'], mode_explore: ['独立探索', 'Explore independently'], mode_review: ['复核', 'Review'],
+      state_manual: ['手动', 'Manual'], state_ready: ['就绪', 'Ready'], state_blocked: ['受阻', 'Blocked'], state_running: ['执行中', 'Running'],
+      state_returned: ['已回报', 'Returned'], state_conditional: ['条件未激活', 'Condition not triggered'], state_held: ['已暂停', 'On hold'],
+      state_retiring: ['撤回中', 'Withdrawing'], state_withdrawn: ['已撤回', 'Withdrawn'], state_replaced: ['已替代', 'Replaced'], state_expired: ['已过期', 'Expired'],
       seats: ['已编制', 'Assigned seats'], parallel: ['并发上限', 'Concurrency'], preset: ['快捷编队', 'Presets'],
       budget: ['成员额度', 'Seat budget'], usage: ['本蜂群占用', 'Swarm usage'], host: ['DSH 会话树占用', 'DSH session tree'], remaining: ['剩余', 'Free'],
       temp: ['临时额度 · 原额度', 'Temporary budget · Original budget'],
@@ -183,6 +212,7 @@ window.__ModuleLoader__.load({
 .lsw-panel .lsw-switch{appearance:none;position:relative;flex:none;width:34px;height:20px;border-radius:12px;cursor:pointer;padding:0;background:var(--dsw-alias-state-idle-primary);border:none}.lsw-panel .lsw-switch:checked{background:var(--accent)}
 .lsw-panel .lsw-switch:before{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-base)}.lsw-panel .lsw-switch:checked:before{left:17px}
 .lsw-panel .lsw-entry+.lsw-entry{border-top:1px solid var(--line);padding-top:10px}.lsw-panel .lsw-note{white-space:pre-wrap;max-height:200px;overflow:auto}.lsw-panel .lsw-callout{padding:12px 14px;background:var(--soft);border-radius:12px}
+.lsw-panel .lsw-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}.lsw-panel .lsw-hive .lsw-badge{white-space:normal}
 @media(max-width:640px){.lsw-panel{width:100vw;height:100dvh;border-radius:0;border:0}.lsw-panel .lsw-split{grid-template-columns:minmax(0,1fr)}.lsw-panel .lsw-tree{max-height:180px}.lsw-panel .lsw-head,.lsw-panel .lsw-foot,.lsw-panel .lsw-main{padding:12px}.lsw-panel .lsw-card{padding:11px}.lsw-panel .lsw-row{gap:6px}.lsw-panel .lsw-session{display:none}.lsw-panel .lsw-nav button{padding-inline:8px}.lsw-panel .lsw-metrics{grid-template-columns:1fr 1fr;gap:8px}.lsw-panel .lsw-metrics strong{font-size:14px}}
 @media(max-height:470px){.lsw-panel .lsw-head,.lsw-panel .lsw-foot{padding-block:6px;gap:4px}.lsw-panel .lsw-session{display:none}}
 `;
@@ -588,6 +618,135 @@ window.__ModuleLoader__.load({
       className: 'lsw-time lsw-small', dateTime: value, title: value,
     }, new Date(value).toLocaleString());
 
+    // Task roles belong to a dispatch, not to the saved roster. The planner alone
+    // knows whether a dormant/withdrawn card is still required by another card.
+    function progressPlan(view) {
+      const byId = new Map((view.planner?.items || []).map(item => [item.task, item]));
+      const retest = new Set(view.needsRetest);
+      const required = (view.tasks || []).filter(task => byId.get(task.id)?.exempt !== true);
+      const complete = required.filter(task => task.status === 'completed' && !retest.has(task.id)).length;
+      return { byId, complete, total: required.length, retest };
+    }
+    function progressBadge(native, plan) {
+      if (['isolatedCard','auditCard','retest','frozen','awaiting'].includes(native)) return native;
+      if (plan?.exempt === true) return 'exempt';
+      if (plan?.state === 'retiring' || (['ready','dependencies','in_progress'].includes(native) &&
+          ['blocked','expired','held','conditional','withdrawn','replaced','running'].includes(plan?.state))) {
+        return `state_${plan.state}`;
+      }
+      return native;
+    }
+    const hiveLevels = { share: 'hiveShare', help: 'hiveHelp', feedback: 'hiveFeedback', decision: 'hiveDecision' };
+    const hiveLabel = (prefix, value, t) => Object.hasOwn(words, `${prefix}_${value}`) ? t(`${prefix}_${value}`) : value;
+    const hiveSeat = seat => seat === 'lead' ? 'Leader' : seat;
+    function roundLabel(view, run, t) {
+      const number = run === view.run ? view.round : view.history?.find(item => item.run === run)?.round;
+      return number ? `${t('round')} ${number} · ${run}` : run;
+    }
+    function planLines(item, t) {
+      return [item.workRole && `${t('workRole')}: ${item.workRole}`, item.reason,
+        ...['condition','needs','offers','resources','reviewOf','replacement','evidence'].map(key => {
+          const text = Array.isArray(item[key]) ? item[key].join(', ') : item[key];
+          return text && `${t(key)}: ${text}`;
+        })].filter(Boolean);
+    }
+    function hivePage(view, { level = '', run = '', query = '', page = 1, planType = '' }, t) {
+      const planning = level === 'plan';
+      const entries = view.hive?.entries || [];
+      const runs = [...new Set([view.run, ...entries.map(item => item.run), run].filter(Boolean))];
+      const needle = query.trim().toLowerCase();
+      const matches = (...fields) => !needle || fields.join(' ').toLowerCase().includes(needle);
+      const rows = [];
+      if (planning) {
+        // The planner snapshot has no historical runs. Never pair it with an
+        // earlier round from the hive, even if task ids happen to coincide.
+        const cards = new Map((view.tasks || []).map(task => [task.id, task]));
+        (view.planner?.events || []).forEach((event, i) => {
+          if (planType !== 'items' && matches(event)) rows.push({ key: `event-${i}`, event });
+        });
+        for (const item of planType === 'events' ? [] : view.planner?.items || []) {
+          const task = cards.get(item.task);
+          const state = hiveLabel('state', item.state, t);
+          const mode = hiveLabel('mode', item.mode, t);
+          const dispatch = typeof item.auto === 'boolean' ? t(item.auto ? 'preauthorized' : 'noAuthorization') : '';
+          const lines = planLines(item, t);
+          if (matches(item.task, task?.subject, task?.seat, item.state, state, item.mode, mode, dispatch, ...lines)) {
+            rows.push({ key: `plan-${item.task}`, item, task, state, mode, dispatch, lines });
+          }
+        }
+      } else {
+        const lookup = new Map(entries.map(item => [item.id, item]));
+        const adoptions = new Map();
+        for (const { kind, replyTo, task, seat, run: adoptedRun } of entries) {
+          if (kind === 'adopt' && replyTo) {
+            if (!adoptions.has(replyTo)) adoptions.set(replyTo, new Set());
+            adoptions.get(replyTo).add(`${task || hiveSeat(seat)} · ${roundLabel(view, adoptedRun, t)}`);
+          }
+        }
+        for (const item of entries) {
+          if (run && item.run !== run) continue;
+          if (level === 'feedback' ? !['adopt','reject','correction'].includes(item.kind) : level && item.level !== level) continue;
+          const kind = hiveLabel('kind', item.kind, t);
+          const status = hiveLabel('status', item.status, t);
+          const source = lookup.get(item.replyTo);
+          const adopted = [...(adoptions.get(item.id) || [])];
+          if (matches(item.id, item.run, item.task, item.seat, hiveSeat(item.seat), item.kind, kind, item.status, status,
+            item.summary, item.appliesTo, item.evidence, item.replyTo, item.correctedBy, item.to, item.affected, item.matched, adopted)) {
+            rows.push({ key: item.id, item, kind, status, source, adopted });
+          }
+        }
+      }
+      const size = 8;
+      const pages = Math.max(1, Math.ceil(rows.length / size));
+      const current = Math.max(1, Math.min(page, pages));
+      return { planning, runs, pages, current, count: rows.length, rows: rows.slice((current - 1) * size, current * size) };
+    }
+    function HiveEntry({ record, view, t }) {
+      const { item, kind, status, source, adopted } = record;
+      const line = (key, text) => text && box('lsw-note lsw-small', `${t(key)}: ${text}`);
+      return h('article', { className: 'lsw-entry lsw-readout' },
+        row(badge(kind), h('strong', null, hiveSeat(item.seat)), item.task, item.to && small(`${t('targetTask')}: ${item.to}`),
+          box('lsw-grow'), small(status), at(item.at)),
+        box('lsw-note', item.summary),
+        item.replyTo && line('reference', [item.replyTo, source?.run, source?.task, source?.summary].filter(Boolean).join(' · ')),
+        line('correctedBy', item.correctedBy),
+        line('appliesTo', item.appliesTo), line('evidence', item.evidence), line('matched', item.matched?.join(', ')),
+        line('adoptedBy', adopted.join(', ')), item.affected?.length > 0 && box('lsw-warn', `${t('affected')}: ${item.affected.join(', ')}`),
+        small([item.id, roundLabel(view, item.run, t)].filter(Boolean).join(' · ')));
+    }
+    function DispatchEntry({ record, t }) {
+      const { event, item, task, state, mode, dispatch, lines } = record;
+      if (event != null) return box('lsw-entry lsw-small', `${t('planEvents')} · ${event}`);
+      return h('article', { className: 'lsw-entry lsw-readout' },
+        row(h('strong', null, item.task), task?.seat, badge(state), mode && small(mode), dispatch && small(dispatch), item.exempt === true && small(t('exempt'))),
+        task?.subject && box('lsw-note', task.subject), lines.length > 0 && box('lsw-note lsw-small', lines.join('\n')));
+    }
+    function Hive({ view, t, filter, setFilter }) {
+      const { planning, runs, pages, current, count, rows } = hivePage(view, filter, t);
+      const change = patch => setFilter({ ...filter, page: 1, ...patch });
+      const levels = [['', 'hiveAll'], ...Object.entries(hiveLevels), ...(view.planner ? [['plan','hivePlan']] : [])];
+      const filtered = filter.query || (planning ? filter.planType : filter.level || filter.run);
+      const available = view.hive.entries.length;
+      return box('lsw-hive lsw-stack', card(
+        row(...levels.map(([level, label]) => button(t(label), () => change({ level, query: planning !== (level === 'plan') ? '' : filter.query }),
+          false, 'lsw-plain', { key: label, 'aria-pressed': level === filter.level }))),
+        box('lsw-filters', field(t(planning ? 'planSearch' : 'hiveSearch'), h('input', {
+          type: 'search', placeholder: t(planning ? 'planHint' : 'hiveHint'), value: filter.query,
+          onChange: e => change({ query: e.target.value }),
+        })), planning ? field(t('planType'), select(filter.planType,
+          [['',t('hiveAll')], ['items',t('planItems')], ['events',t('planEvents')]], planType => change({ planType }))) : field(t('round'), select(filter.run,
+          [['', t('allRounds')], ...runs.map(run => [run, roundLabel(view, run, t)])], run => change({ run })))),
+        planning ? row(title(t(isLive(view.phase) ? 'hivePlan' : 'planArchive')), small(roundLabel(view, view.run, t)),
+          view.planner?.converging && badge(t('converging'))) : small(t('hiveInfo')),
+        !planning && view.hive.total > available && small(`${t('snapshotSize')}: ${available} / ${view.hive.total} · ${t('recentOnly')}`),
+        row(h('span', { role: 'status', className: 'lsw-small' }, `${t('results')}: ${count} · ${t('page')} ${current} / ${pages}`),
+          filtered && button(t('resetFilters'), () => change({ query: '', run: '', planType: '', level: planning ? 'plan' : '' }), false, 'lsw-plain'),
+          box('lsw-grow'), pages > 1 && button(t('pageBack'), () => change({ page: current - 1 }), current === 1),
+          pages > 1 && button(t('pageNext'), () => change({ page: current + 1 }), current === pages)),
+        !count && small(t(filtered ? 'noMatch' : planning ? 'noPlan' : 'noHive')),
+        rows.map(record => h(planning ? DispatchEntry : HiveEntry, { key: record.key, record, view, t }))));
+    }
+
     // Occupancy is a host snapshot, never inferred from a draft, card count or child labels.
     function Metrics({ view, settings, dirty, t }) {
       const { capacity, phase, running, uncertain } = view;
@@ -634,7 +793,7 @@ window.__ModuleLoader__.load({
       const { queue = [], frozen = [], faults = [], context = [], auditOnly = [] } = view;
       const live = isLive(view.phase);
       const archived = inactive(view.phase) || view.phase === 'standby';
-      const retest = new Set(view.needsRetest);
+      const { byId, complete, total, retest } = progressPlan(view);
       const states = tasks.map(task => {
         if (frozen.some(f=>f.task===task.id)) return 'isolatedCard';
         if (auditOnly.includes(task.id)) return 'auditCard';
@@ -643,7 +802,6 @@ window.__ModuleLoader__.load({
         if (view.waiting?.includes(task.id)) return 'awaiting';
         return taskState(task);
       });
-      const complete = tasks.filter(task => task.status === 'completed' && !retest.has(task.id)).length;
       const currentIds = new Set(tasks.map(task => task.id));
       const endpoint = seat => seat === 'lead' ? 'Leader' : seat || t('removed');
       return stack(
@@ -661,15 +819,25 @@ window.__ModuleLoader__.load({
             [f.task, f.target ? `${f.seat} → ${f.target}` : f.seat, f.type, f.status, f.output!=null && `${t('ctxOutput')}: ${f.output}`].filter(Boolean).join(' · ')))),
         consults.length > 0 && card(title(t('consults')), consults.map(item => h('div', { key: item.seat, className: 'lsw-entry lsw-readout' },
           row(h('strong', null, item.seat), badge(t(item.state))), box('lsw-note', item.question)))),
-        card(row(title(t(archived ? 'previous' : 'tasks')), small(`${t('complete')} ${complete} / ${tasks.length}`),
+        card(row(title(t(archived ? 'previous' : 'tasks')), small(`${t('complete')} ${complete} / ${total}`),
+          total < tasks.length && small(`${t('exempt')}: ${tasks.length - total}`),
+          view.planner?.converging && badge(t('converging')),
           !archived && small(t(view.team ? 'team' : 'noTeam')), view.boardSource && small(t(view.boardSource==='native'?'nativeBoard':'savedBoard'))),
           goal && box('lsw-note', `${t('goal')}: ${goal}`),
-          (tasks.length > 0 || view.phase === 'running') && h('progress', {
-            'aria-label': t('tasks'), max: tasks.length || 1, value: tasks.length ? complete : undefined,
+          (total > 0 || view.phase === 'running') && h('progress', {
+            'aria-label': t('tasks'), max: total || 1, value: total ? complete : undefined,
           }),
-          !tasks.length && small(t('noTasks')), tasks.map((task, i) => h('div', { key: task.id, className: 'lsw-entry lsw-row' },
-            box('lsw-grow', task.subject, h('div', { className: 'lsw-small', title: task.ownerName }, taskDetails(task, view.roster, t))),
-            badge(t(states[i]))))),
+          !tasks.length && small(t('noTasks')), tasks.map((task, i) => {
+            const plan = byId.get(task.id);
+            const workRole = plan?.workRole || task.workRole;
+            const label = progressBadge(states[i], plan);
+            const state = label !== `state_${plan?.state}` && hiveLabel('state', plan?.state, t);
+            return h('div', { key: task.id, className: 'lsw-entry lsw-row' },
+              box('lsw-grow', task.subject, h('div', { className: 'lsw-small', title: task.ownerName }, taskDetails(task, view.roster, t)),
+                workRole && box('lsw-small', `${t('workRole')}: ${workRole}`),
+                plan && box('lsw-small', [state, plan.reason].filter(Boolean).join(' · '))),
+              badge(t(label)));
+          })),
         (live || snapshots.length > 0) && card(title(t('snapshots')), !snapshots.length && small(t('noUpdates')),
           [...snapshots].sort((a,b) => Date.parse(b.at) - Date.parse(a.at)).map(item => h('div', { key: item.seat, className: 'lsw-entry lsw-readout' },
             row(h('strong', null, item.seat), small(item.task), !currentIds.has(item.task) && badge(t('handoff')),
@@ -708,8 +876,12 @@ window.__ModuleLoader__.load({
       const settings = legacy ? { ...s, formation: 'fixed', matchParallel: false, after: 'standby' } : s;
       return { ...data, settings, legacy, synced: new Date().toLocaleTimeString() };
     }
-    const tabsFor = view => view.locked ? ['progress'] : viewOnly(view)
-      ? ['progress','crew', ...(!view.legacy ? ['history'] : [])] : ['crew','rules','progress','history','library'];
+    function tabsFor(view) {
+      if (view.locked) return ['progress'];
+      const hive = !view.legacy && Array.isArray(view.hive?.entries) ? ['hive'] : [];
+      return viewOnly(view) ? ['progress', ...hive, 'crew', ...(!view.legacy ? ['history'] : [])]
+        : ['crew','rules','progress', ...hive, 'history','library'];
+    }
     const initialTab = view => isLive(view.phase) || viewOnly(view) || view.phase === 'done' ? 'progress' : 'crew';
     function allowed(view, action) {
       if (action === 'status') return true;
@@ -726,7 +898,8 @@ window.__ModuleLoader__.load({
       return (binding, sessionId) => {
         const existing = sessions.get(binding);
         if (existing?.sessionId === sessionId) return existing;
-        let snapshot = { view: null, draft: null, goal: '', tab: 'crew', selected: 's1',
+        const emptyFilter = () => ({ level: '', run: '', query: '', page: 1, planType: '' });
+        let snapshot = { view: null, draft: null, goal: '', tab: 'crew', selected: 's1', hiveFilter: emptyFilter(),
           error: '', feedback: '', busy: false, conflict: false };
         const listeners = new Set();
         const editor = {
@@ -734,6 +907,10 @@ window.__ModuleLoader__.load({
           subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
           set(key, value) {
             if (snapshot[key] === value) return;
+            if (key === 'view' && (!value || !snapshot.view || snapshot.view.teamId !== value.teamId ||
+                snapshot.view.run !== value.run || snapshot.view.round !== value.round || value.locked || !value.hive)) {
+              snapshot = { ...snapshot, hiveFilter: emptyFilter() };
+            }
             snapshot = { ...snapshot, [key]: value };
             for (const fn of listeners) fn();
           },
@@ -746,7 +923,7 @@ window.__ModuleLoader__.load({
       const Portal = useDocumentPortal();
       const [open, setOpen] = useState(false);
       const [confirming, confirm] = useState('');
-      const { view, draft, goal, tab, selected, error, feedback, busy, conflict } =
+      const { view, draft, goal, tab, selected, error, feedback, busy, conflict, hiveFilter } =
         React.useSyncExternalStore(editor.subscribe, editor.read);
       const setter = key => value => editor.set(key, value);
       const setView = setter('view'), setDraft = setter('draft'), setGoal = setter('goal');
@@ -855,6 +1032,7 @@ window.__ModuleLoader__.load({
         tab === 'rules' && !readOnly && h(Rules, shared),
         tab === 'library' && !readOnly && h(Library, { ...shared, send, invalid, load: s => { edit(s, 'replace'); setTab('crew'); pick(s.members[0]?.id); } }),
         tab === 'progress' && !view.locked && h(Progress, { ...shared, send }),
+          tab === 'hive' && tabsFor(view).includes('hive') && h(Hive, { view, t, filter: hiveFilter, setFilter: setter('hiveFilter') }),
         tab === 'history' && h(History, { view, t }));
       return h(React.Fragment, null,
         h('style', null, dockCss), dock,

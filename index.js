@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {Swarm} from './controller.js';
 import {observe} from './recovery.js';
 import {portable} from './policy.js';
-import {leaderGuide,controlTool,groupTool,progressTool} from './roles.js';
+import {leaderGuide,controlTool,groupTool,progressTool,hiveTool} from './roles.js';
 import {archive} from './continuity.js';
 import {freshInput,userInput,interpret} from './intent.js';
 
@@ -103,6 +103,11 @@ function adapter(ctx, root, store, history) {
       root.followup(message(text));return true;
     },
     notice:text=>root.inject(message(text)),
+    inbox(child,text) {
+      const agent=ctx.agents.get(child);
+      if(!agent||sub.rootOf(agent)!==root)return false;
+      agent.inject(message(text));return true;
+    },
     preflight() {
       const provider = sub.getProvider('spawn');
       if (!provider?.continuable || !provider.capabilities.agentOptions) throw new Error('需要本地可续用的 spawn 子代理');
@@ -127,6 +132,7 @@ function adapter(ctx, root, store, history) {
       bindings.push(scope.systemPrompt.section({name:'local-swarm:leader',order:9800,interpolate:false,
         text:()=>leaderGuide(state),retirement:'本次蜂群调度已结束。不得根据此前调度提示再次开工。'}));
       bindings.push(scope.tools.restrict({deny:managerMask}));
+      bindings.push(scope.tools.register(hiveTool(state,root)));
       bindings.push(scope.tools.register(controlTool(async (args,exec)=>{
         if (exec.agent !== root) throw new Error('仅当前蜂群总 Leader 可调度');
         return state.serial(async ()=>JSON.stringify(await state.control(args,exec.signal)),args.action!=='status');
@@ -202,7 +208,9 @@ export function apply(ctx) {
           const counts=state.phase==='recovery'?'释放待核实':`在途 ${state.busy.length}`;
           const budget=state.settings?` · 编制 ${state.settings.members.length}/${state.settings.ceiling} · 并发 ${state.settings.parallel}`:'';
           const extra=[...state.retries.values()].map(j=>`${j.task} ${j.type} 最早 ${new Date(j.due).toISOString()}`).concat([...state.recovery.frozen.values()].map(f=>`${f.task} 隔离：${f.why}`));
-          return [`${phase}${budget} · ${counts} · ${state.details().boardSource==='native'?'原生':'快照'}卡片完成 ${tasks.filter(t=>t.status==='completed'&&!state.stale.has(t.id)).length}/${tasks.length}`,tip,...extra].join('\n');
+          const waived=new Set((state.plannerLog??state.planner.view()).items.filter(r=>r.exempt).map(r=>r.task));
+          const required=tasks.filter(t=>!waived.has(t.id));
+          return [`${phase}${budget} · ${counts} · ${state.details().boardSource==='native'?'原生':'快照'}卡片完成 ${required.filter(t=>t.status==='completed'&&!state.stale.has(t.id)).length}/${required.length}${waived.size?`（另 ${waived.size} 项免验）`:''}`,tip,...extra].join('\n');
         });
         return {kind:'success',text:output};
       } catch(e) { return {kind:'error',text:String(e?.message||e).slice(0,500)}; }
@@ -217,6 +225,7 @@ export function apply(ctx) {
     const member = state?.busy.find(m=>m.child===agent.id);
     if (!member || state.closed) return;
     const dispose = agent.ctx.effect(()=>{
+      const unbindHive=agent.ctx.tools.register(hiveTool(state,agent,member.id));
       if(!member.captain){
         const unregister=agent.ctx.tools.register(progressTool(async(args,exec)=>{
           if(exec.agent!==agent || ctx.subagents.rootOf(agent)!==state.root) throw new Error('仅本轮执行员可自报');
@@ -229,7 +238,7 @@ export function apply(ctx) {
           if(args.stage===true)exec.concludeTurn();
           return result;
         }));
-        return ()=>{unregister();memberBindings.delete(agent);};
+        return ()=>{unregister();unbindHive();memberBindings.delete(agent);};
       }
       const unmask = agent.ctx.tools.restrict({deny:[...managerMask,'ask_user_question','swarm_control']});
       const unregister = agent.ctx.tools.register(groupTool(async (args,exec)=>{
@@ -238,7 +247,7 @@ export function apply(ctx) {
         if (args.action!=='status') exec.concludeTurn();
         return JSON.stringify(result);
       }));
-      return ()=>{unregister();unmask();memberBindings.delete(agent);};
+      return ()=>{unregister();unbindHive();unmask();memberBindings.delete(agent);};
     });
     memberBindings.set(agent,dispose);
   });
@@ -256,13 +265,19 @@ export function apply(ctx) {
       return;
     }
     if (disabled.includes(tool)) return '当前蜂群禁止直接招募、建卡、自动目标或唤醒成员，由总 Leader 使用 swarm_control 调度';
+    if(tool==='swarm_hive') {
+      if(agent!==root&&!memberBindings.has(agent))return '不是本次蜂群成员';
+      if(state.locked || state.barriers || (state.phase!=='running'&&!['search','get'].includes(args?.action)))return '当前蜂巢不可写入';
+      return;
+    }
     if (agent === root) {
       if (state.phase!=='running'||state.barriers) return readOnlyDenial(tool,args);
       if (tool === 'team_task_update') {
+        if(state.planner.disposed(args?.task_id)||state.planner.retiring(args?.task_id))return '已处置或正在退出的卡不可修改';
         if(state.retries.has(args?.task_id)||state.recovery.frozen.has(args?.task_id))return '原卡等待恢复或核实，不可修改';
         if (!state.ids.has(args?.task_id) || !['edit','set_dependencies','release','reopen'].includes(args.action)) return '只能协调本轮卡片；由成员领取、完成';
         if (state.groups.has(args.task_id)) return '模块与组内卡由组长管理；正式变更请用 change';
-        if (args.action==='set_dependencies' && (!Array.isArray(args.blocked_by) || !args.blocked_by.every(id=>state.ids.has(id) && !state.groups.work.has(id)))) return '只能依赖本轮直属卡或模块';
+        if (args.action==='set_dependencies' && (!Array.isArray(args.blocked_by) || !args.blocked_by.every(id=>state.ids.has(id) && !state.groups.work.has(id)&&!state.planner.disposed(id)&&!state.planner.retiring(id)))) return '只能依赖本轮有效直属卡或模块';
         if (state.busy.some(m=>m.task===args.task_id)) return '成员在途，请用 steer 或 change 纠偏';
         return;
       }
@@ -288,6 +303,7 @@ export function apply(ctx) {
       return;
     }
     if (member?.captain) return readOnlyDenial(tool,args,true);
+    if (member && state.planner.meta(member.task).mode==='review' && tool!=='swarm_progress' && readOnlyDenial(tool,args,true))return '独立复核仅可只读核对，实测另派执行卡。';
   }));
   // The same direct staff session can return for another stage. Bind its new
   // residency synchronously: the previous end may still be in the serial queue.

@@ -44,7 +44,7 @@ export function observe(m,event) {
       try { const a=JSON.parse(d.arguments);if(!a.toFile&&(!a.imageRef||a.imageRef==='list'))return; }catch{}
     }
     if(['edit','write','apply_patch'].includes(d.name)) (m.files??=new Map()).set(d.callId,d.name);
-    else if(!['read','read_image','glob','grep','team_task_get','team_task_list','team_task_update','swarm_progress','swarm_group','skill','compress','acp_status','acp_cache','search_context','web_search','web_fetch','list_agents','list_subagent_models','acp_read_original_image','cordis_inspect','job_list','job_output'].includes(d.name)) {
+    else if(!['read','read_image','glob','grep','team_task_get','team_task_list','team_task_update','swarm_progress','swarm_group','swarm_hive','skill','compress','acp_status','acp_cache','search_context','web_search','web_fetch','list_agents','list_subagent_models','acp_read_original_image','cordis_inspect','job_list','job_output'].includes(d.name)) {
       m.external=true;
       (m.pendingOps??=new Set()).add(d.callId);
     }
@@ -89,6 +89,10 @@ export class Recovery {
   reserved(except){return [...this.s.retries.values()].filter(j=>j.task!==except).map(j=>j.paths??[]);}
   block(m,why,uncertain=false){
     const s=this.s;
+    // An unverified exit invalidates a pending retirement. After manual
+    // verification the original card must be available for retesting.
+    const record=s.planner.records.get(m.task);
+    if(record){record.retiring=null;record.permission=null;}
     s.retries.delete(m.task);s.direct.delete(m.id);s.stale.add(m.task);
     s.auditOnly.delete(m.task);
     this.frozen.set(m.task,{seat:m.id,child:m.child,name:m.name,task:m.task,paths:m.paths,why:summary(why,160),uncertain});
